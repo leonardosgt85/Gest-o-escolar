@@ -19,7 +19,7 @@ export default function ValoresAno() {
   const podeGravar = can('academico.valores', 2);
   const [ano, setAno] = useState<number | null>(null);
   const [d, setD] = useState<Dados | null>(null);
-  const [novo, setNovo] = useState({ serie: '', turno: 'Manhã', valor: '' });
+  const [novo, setNovo] = useState({ serie: '', turno: 'Matutino', valor: '' });
   const [plano, setPlano] = useState({ parcelas: '', dia: '' });
   const [copia, setCopia] = useState({ de: '', reajuste: '0' });
 

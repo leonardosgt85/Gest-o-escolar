@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import FichaMedicaForm, { type FichaMedica } from '../../components/FichaMedicaForm';
 import './portal.css';
 
 interface Estado {
   colegio: string; aluno: { nome: string }; ano: number; encerramento: string | null; serie: string | null; turno: string | null;
   financeiro: { parcelas: number | null; dia_vencimento: number | null; valor_parcela: number | null; desconto_percentual: number; valor_final: number | null; valor_final_txt: string | null };
   responsavel: ({ rotulo: string; nome: string; cpf: string | null } & Record<string, string>) | null;
+  ficha_medica: FichaMedica;
   docs: { chave: string; rotulo: string; enviado: boolean; arquivo: string | null; enviado_em: string | null }[];
   assinaturas: { chave: string; titulo: string; status: string | null; link: string | null }[];
   modo_assinatura: string;
-  etapas: { dados: boolean; documentos: boolean; assinatura: boolean; assinatura_enviada: boolean; parcela: boolean; efetivada: boolean };
+  etapas: { dados: boolean; documentos: boolean; ficha: boolean; assinatura: boolean; assinatura_enviada: boolean; parcela: boolean; efetivada: boolean };
   simulado: boolean;
 }
 
@@ -46,6 +48,7 @@ export default function Rematricula() {
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
+  const [fichaAberta, setFichaAberta] = useState(false);
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const carregar = useCallback(async (atualizar = false) => {
@@ -131,7 +134,7 @@ export default function Rematricula() {
       </section>
 
       <section className="pt-card">
-        <h2>2. Documentos do aluno <span className="pt-tag">{docsOk}/{e.docs.length}</span></h2>
+        <h2>2. Documentos e ficha médica <span className="pt-tag">{docsOk + (etapas.ficha ? 1 : 0)}/{e.docs.length + 1}</span></h2>
         <p className="pt-muted">Envie uma foto nítida ou PDF de cada documento (até 10 MB).</p>
         {e.docs.map((d) => (
           <div key={d.chave} className="pt-doc">
@@ -147,13 +150,25 @@ export default function Rematricula() {
             <button className="pt-btn sm" disabled={ocupado || etapas.efetivada} onClick={() => inputs.current[d.chave]?.click()}>{d.enviado ? 'Trocar' : 'Enviar'}</button>
           </div>
         ))}
+        <div className="pt-doc">
+          <span className={`pt-dot ${etapas.ficha ? 'ok' : ''}`} aria-hidden="true" />
+          <span className="pt-grow">Ficha de informações médicas<small>{etapas.ficha ? `Preenchida em ${dataBr(String(e.ficha_medica.dados?._em || ''))}` : 'Responda as perguntas sobre a saúde do aluno'}</small></span>
+          {!fichaAberta && <button className="pt-btn sm" disabled={ocupado || etapas.efetivada} onClick={() => setFichaAberta(true)}>{etapas.ficha ? 'Revisar' : 'Preencher'}</button>}
+        </div>
+        {fichaAberta && (
+          <div style={{ paddingTop: 8 }}>
+            <FichaMedicaForm ficha={e.ficha_medica} ocupado={ocupado} bloqueado={etapas.efetivada} textoBotao={etapas.ficha ? 'Salvar alterações' : 'Enviar ficha médica'}
+              onSalvar={(dados) => acao(async () => { const r = await chama<Estado>(token, 'PUT', '/ficha-medica', JSON.stringify(dados), 'application/json'); setFichaAberta(false); return r; }, 'Ficha médica enviada. Obrigado!')} />
+            <button type="button" className="pt-btn ghost" disabled={ocupado} onClick={() => setFichaAberta(false)}>Fechar sem salvar</button>
+          </div>
+        )}
       </section>
 
       <section className="pt-card">
         <h2>3. Assinatura {etapas.assinatura && <span className="pt-tag">concluída</span>}</h2>
         {!etapas.assinatura_enviada ? (
           <>
-            <p className="pt-muted">Depois de confirmar os dados e enviar os documentos, você assina o contrato e os termos pelo celular ou computador. O link de assinatura também chega ao seu e-mail.</p>
+            <p className="pt-muted">Depois de confirmar os dados, enviar os documentos e a ficha médica, você assina o contrato e os termos pelo celular ou computador. O link de assinatura também chega ao seu e-mail.</p>
             <button className="pt-btn" disabled={ocupado || !etapas.dados || !etapas.documentos || etapas.efetivada}
               onClick={() => void acao(async () => { await chama(token, 'POST', '/assinar'); return carregar() as Promise<Estado>; }, 'Pronto! Enviamos os documentos para o seu e-mail. Assine pelos botões abaixo.')}>
               Receber documentos para assinar

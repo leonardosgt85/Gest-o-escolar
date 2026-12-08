@@ -98,6 +98,14 @@ router.post('/:id/anexos/:chave', gravar, express.raw({ type: '*/*', limit: '11m
   await svc.anexarDocumentoAluno(id(req), req.params.chave, req.body, String(req.query.arquivo || ''), { usuarioId: req.user.id, origem: 'secretaria' });
   res.json(await svc.estado(id(req)));
 }));
+// Ficha médica: preencher (secretaria) e baixar em Word (preenchida ou em branco para a família preencher à mão).
+router.put('/:id/ficha-medica', gravar, wrap(async (req, res) => { await svc.salvarFichaMedica(id(req), req.body, { usuarioId: req.user.id, origem: 'secretaria', nome: req.user.nome_completo || null }); res.json(await svc.estado(id(req))); }));
+router.get('/:id/ficha-medica.docx', ler, wrap(async (req, res) => {
+  const { buffer, nome } = await svc.fichaMedicaDocx(id(req), { branco: req.query.branco === '1' });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
+  res.send(buffer);
+}));
 router.delete('/:id/anexos/:chave', gravar, wrap(async (req, res) => { await svc.removerAnexoAluno(id(req), req.params.chave, req.user.id); res.json(await svc.estado(id(req))); }));
 
 // ----- link da família -----

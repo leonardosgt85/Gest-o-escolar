@@ -24,6 +24,10 @@ interface Dados {
   tempo: { quando: string; texto: string }[];
 }
 interface AlunoLinha { id: number; nome_completo: string; matricula?: string }
+interface TurmaF { id: number; serie: string; nome: string; turno: string; ativo: boolean; alunos: number }
+interface AlunoTurma { id: number; nome_completo: string; matricula: string | null; status: string; serie: string | null; turma: string | null; turno: string | null }
+const TURNOS = ['Matutino', 'Vespertino', 'Integral'];
+const ST_MAT: Record<string, string> = { pre_matricula: 'Pré-matrícula', aguardando_documentos: 'Aguardando documentos', aguardando_assinatura: 'Aguardando assinatura', aguardando_parcela: 'Aguardando 1ª parcela', ativa: 'Ativa', concluida: 'Concluída' };
 const FORMAS: Record<string, string> = { cartao_credito: 'Cartão de crédito', pix: 'Pix', dinheiro: 'Dinheiro', boleto: 'Boleto', outro: 'Outro' };
 const STATUS: Record<string, { t: string; c: string }> = { em_aberto: { t: 'Em aberto', c: 'bad' }, parcial: { t: 'Pago parcialmente', c: 'warn' }, pago: { t: 'Pago', c: 'ok' }, isento: { t: 'Isento', c: 'mute' } };
 const nota = (v: number | null) => (v === null || v === undefined ? '—' : String(v).replace('.', ','));
@@ -51,7 +55,15 @@ export default function AlunoRelatorio() {
   const [sp, setSp] = useSearchParams();
   const alunoId = Number(sp.get('aluno')) || 0;
   const ano = Number(sp.get('ano')) || new Date().getFullYear();
+  const turno = sp.get('turno') || '';
+  const turnosSel = turno ? turno.split(',').filter((t) => TURNOS.includes(t)) : [];
+  const turmaId = Number(sp.get('turma')) || 0;
+  const filtrando = !!(turno || turmaId);
   const flash = useFlash();
+  const [anos, setAnos] = useState<number[]>([ano]);
+  const [turmas, setTurmas] = useState<TurmaF[]>([]);
+  const [alunosT, setAlunosT] = useState<AlunoTurma[] | null>(null);
+  const [filtroLista, setFiltroLista] = useState('');
   const [d, setD] = useState<Dados | null>(null);
   const [busca, setBusca] = useState('');
   const [lista, setLista] = useState<AlunoLinha[]>([]);
@@ -62,17 +74,46 @@ export default function AlunoRelatorio() {
 
   useEffect(() => {
     window.clearTimeout(timer.current);
-    if (busca.trim().length < 2) { setLista([]); return; }
+    if (filtrando || busca.trim().length < 2) { setLista([]); return; }
     timer.current = window.setTimeout(() => { api.get(`/alunos${qs({ q: busca.trim(), por_pagina: 8 })}`).then((r) => setLista(r.itens)).catch(flash.erro); }, 300);
     return () => window.clearTimeout(timer.current);
-  }, [busca]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [busca, filtrando]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // anos letivos e turmas do ano escolhido
+  useEffect(() => {
+    api.get<{ anos: number[]; turmas: TurmaF[] }>(`/relatorios/aluno-filtros${qs({ ano })}`).then((r) => { setAnos(r.anos.includes(ano) ? r.anos : [ano, ...r.anos]); setTurmas(r.turmas); }).catch(flash.erro);
+  }, [ano]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // alunos da turma / turno selecionados
+  useEffect(() => {
+    if (!filtrando) { setAlunosT(null); return; }
+    setAlunosT(null);
+    api.get<{ itens: AlunoTurma[] }>(`/relatorios/aluno-lista${qs({ ano, turno, turma_id: turmaId || '' })}`).then((r) => setAlunosT(r.itens)).catch(flash.erro);
+  }, [ano, turno, turmaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!alunoId) { setD(null); return; }
     api.get<Dados>(`/relatorios/aluno/${alunoId}${qs({ ano })}`).then((r) => { setD(r); setBim(r.notas?.bimestreAtual || 1); }).catch((e) => { flash.erro(e); setD(null); });
   }, [alunoId, ano]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const escolher = (a: AlunoLinha) => { setSp({ aluno: String(a.id), ano: String(ano) }); setBusca(''); setLista([]); setFoco(false); };
+  // mantém os filtros na URL (ano, período, turma, aluno)
+  const ir = (o: { ano?: number; turno?: string; turma?: number; aluno?: number }) => {
+    const v = { ano, turno, turma: turmaId, aluno: alunoId, ...o };
+    setSp(Object.fromEntries(Object.entries({ ano: String(v.ano), turno: v.turno, turma: v.turma ? String(v.turma) : '', aluno: v.aluno ? String(v.aluno) : '' }).filter(([, x]) => x)));
+  };
+  const escolher = (a: { id: number }) => { ir({ aluno: a.id }); setBusca(''); setLista([]); setFoco(false); };
+  const turmasVis = turmas.filter((t) => !turnosSel.length || turnosSel.includes(t.turno));
+  // período: combina turnos (ex.: Matutino + Integral); nenhum marcado = todos
+  const alternarTurno = (t: string) => {
+    const novo = t === '' ? [] : turnosSel.includes(t) ? turnosSel.filter((x) => x !== t) : [...turnosSel, t];
+    const ordem = TURNOS.filter((x) => novo.includes(x));
+    const manter = turmaSel && (!ordem.length || ordem.includes(turmaSel.turno));
+    ir({ turno: ordem.join(','), turma: manter ? turmaId : 0 });
+  };
+  const turmaSel = turmas.find((t) => t.id === turmaId);
+  const limpar = () => { setFiltroLista(''); ir({ turno: '', turma: 0, aluno: 0 }); };
+  const termo = filtroLista.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const alunosVis = (alunosT || []).filter((a) => !termo || `${a.nome_completo} ${a.matricula || ''}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(termo));
   const alt = (k: string) => setAberto((o) => ({ ...o, [k]: !o[k] }));
   const todos = (v: boolean) => setAberto(Object.fromEntries(['matricula', 'notas', 'freq', 'mens', 'material', 'docs', 'resp', 'tempo'].map((k) => [k, v])));
   const pdf = (tipo: string) => window.open(`/api/relatorios/aluno/${alunoId}/pdf${qs({ ano, tipo })}`, '_blank');
@@ -92,24 +133,75 @@ export default function AlunoRelatorio() {
       {flash.msg && <Alert kind={flash.msg.kind} onClose={flash.clear}>{flash.msg.text}</Alert>}
       <p className="muted" style={{ marginTop: 0 }}>Escolha o aluno e veja toda a vida escolar em um só lugar. Abra cada bloco e exporte o PDF ao lado.</p>
 
-      <div className="ar-busca">
-        <div className="ar-busca-campo">
-          <label htmlFor="ar-q">Aluno</label>
-          <input id="ar-q" className="input" type="search" autoComplete="off" placeholder={d ? d.aluno.nome : 'Digite o nome, a matrícula ou o CPF do aluno'} value={busca} onFocus={() => setFoco(true)} onChange={(e) => setBusca(e.target.value)} />
-          {foco && lista.length > 0 && (
-            <ul className="ar-lista">{lista.map((a) => <li key={a.id}><button type="button" onClick={() => escolher(a)}>{a.nome_completo}{a.matricula ? <small> · {a.matricula}</small> : null}</button></li>)}</ul>
-          )}
+      <div className="ar-filtros">
+        <div className="ar-f-linha">
+          <div className="ar-f ar-f-ano">
+            <label htmlFor="ar-ano">Ano letivo</label>
+            <select id="ar-ano" className="input" value={ano} onChange={(e) => ir({ ano: Number(e.target.value), turma: 0 })}>
+              {anos.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </div>
+          <div className="ar-f ar-f-turno">
+            <span className="ar-f-rot" id="ar-turno-rot">Período <small className="muted" style={{ fontWeight: 400 }}>(pode marcar mais de um)</small></span>
+            <div className="ar-seg" role="group" aria-labelledby="ar-turno-rot">
+              {['', ...TURNOS].map((t) => { const on = t ? turnosSel.includes(t) : !turnosSel.length; return <button key={t || 'todos'} type="button" aria-pressed={on} className={on ? 'on' : ''} onClick={() => alternarTurno(t)}>{t || 'Todos'}</button>; })}
+            </div>
+          </div>
+          <div className="ar-f ar-f-turma">
+            <label htmlFor="ar-turma">Turma</label>
+            <select id="ar-turma" className="input" value={turmaId || ''} onChange={(e) => ir({ turma: Number(e.target.value) || 0, aluno: 0 })}>
+              <option value="">Todas as turmas</option>
+              {turmasVis.map((t) => <option key={t.id} value={t.id}>{t.serie} {t.nome} · {t.turno} ({t.alunos}){t.ativo ? '' : ' · inativa'}</option>)}
+            </select>
+          </div>
         </div>
-        <div className="ar-busca-ano">
-          <label htmlFor="ar-ano">Ano letivo</label>
-          <select id="ar-ano" className="input" value={ano} disabled={!alunoId} onChange={(e) => setSp({ aluno: String(alunoId), ano: e.target.value })}>
-            {(d?.anos || [ano]).map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
+        <div className="ar-f-linha">
+          <div className="ar-f ar-busca-campo">
+            <label htmlFor="ar-q">{filtrando ? 'Filtrar alunos da lista' : 'Aluno'}</label>
+            {filtrando ? (
+              <input id="ar-q" className="input" type="search" autoComplete="off" placeholder="Digite o nome ou a matrícula" value={filtroLista} onChange={(e) => setFiltroLista(e.target.value)} />
+            ) : (
+              <>
+                <input id="ar-q" className="input" type="search" autoComplete="off" placeholder={d ? d.aluno.nome : 'Digite o nome, a matrícula ou o CPF do aluno'} value={busca} onFocus={() => setFoco(true)} onChange={(e) => setBusca(e.target.value)} />
+                {foco && lista.length > 0 && (
+                  <ul className="ar-lista">{lista.map((a) => <li key={a.id}><button type="button" onClick={() => escolher(a)}>{a.nome_completo}{a.matricula ? <small> · {a.matricula}</small> : null}</button></li>)}</ul>
+                )}
+              </>
+            )}
+          </div>
+          <div className="ar-f-acoes">
+            {(filtrando || alunoId > 0) && <button type="button" className="btn" onClick={limpar}>Limpar filtros</button>}
+            <button type="button" className="btn btn-primary" disabled={!d} onClick={() => pdf('completo')}><Icon name="fileDown" size={16} /> Relatório completo em PDF</button>
+          </div>
         </div>
-        <button type="button" className="btn btn-primary" disabled={!d} onClick={() => pdf('completo')}><Icon name="fileDown" size={16} /> Relatório completo em PDF</button>
+        {filtrando && (
+          <div className="ar-f-ativos">
+            <Chip>Ano {ano}</Chip>
+            {turnosSel.length > 0 && <Chip>Período: {turnosSel.join(' + ')}</Chip>}
+            {turmaSel && <Chip>Turma: {turmaSel.serie} {turmaSel.nome}</Chip>}
+            <span className="muted">{alunosT === null ? 'Carregando…' : `${alunosVis.length} aluno(s)`}</span>
+          </div>
+        )}
       </div>
 
-      {!d && !alunoId && <div className="empty">Busque um aluno acima para ver o relatório.</div>}
+      {filtrando && !alunoId && (
+        alunosT === null ? <div className="empty">Carregando alunos…</div>
+          : !alunosVis.length ? <div className="empty">Nenhum aluno matriculado com esses filtros em {ano}.</div>
+            : (
+              <div className="ar-alunos">
+                {alunosVis.map((a) => (
+                  <button key={a.id} type="button" className="ar-aluno" onClick={() => escolher(a)}>
+                    <span className="ar-avatar sm" aria-hidden="true">{a.nome_completo.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase()}</span>
+                    <span className="ar-aluno-t"><b>{a.nome_completo}</b><small>{[a.serie && `${a.serie}${a.turma ? ` ${a.turma}` : ''}`, a.turno, a.matricula && `Matr. ${a.matricula}`].filter(Boolean).join(' · ')}</small></span>
+                    <Chip k={a.status === 'ativa' ? 'ok' : a.status === 'concluida' ? 'mute' : 'warn'}>{ST_MAT[a.status] || a.status}</Chip>
+                  </button>
+                ))}
+              </div>
+            )
+      )}
+      {filtrando && alunoId > 0 && <div className="ar-tudo" style={{ justifyContent: 'flex-start' }}><button type="button" className="lk" onClick={() => ir({ aluno: 0 })}>← Voltar à lista de alunos</button></div>}
+
+      {!d && !alunoId && !filtrando && <div className="empty">Escolha o período e a turma ou busque um aluno acima para ver o relatório.</div>}
       {d && (
         <>
           <div className="ar-card">

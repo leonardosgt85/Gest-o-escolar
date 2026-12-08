@@ -7,7 +7,7 @@ type Flash = ReturnType<typeof useFlash>;
 
 interface Turma { id: number; ano: number; serie: string; nome: string; turno: string; ativo: boolean; alunos: number; valor_parcela: number | string | null; limite_alunos: number | null }
 const brl = (v: number | string | null) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
-const TURNOS = ['Manhã', 'Tarde', 'Integral'];
+const TURNOS = ['Matutino', 'Vespertino', 'Integral'];
 const anoAtual = new Date().getFullYear();
 
 export default function Turmas() {
@@ -75,7 +75,7 @@ export default function Turmas() {
 }
 
 function TurmaModal({ turma, anoPadrao, onClose, onSaved }: { turma?: Turma; anoPadrao: string; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ ano: turma?.ano ?? Number(anoPadrao), serie: turma?.serie ?? '', nome: turma?.nome ?? '', turno: turma?.turno ?? 'Manhã', ativo: turma?.ativo ?? true, limite_alunos: turma?.limite_alunos != null ? String(turma.limite_alunos) : '', valor_parcela: turma?.valor_parcela != null ? String(turma.valor_parcela).replace('.', ',') : '' });
+  const [f, setF] = useState({ ano: turma?.ano ?? Number(anoPadrao), serie: turma?.serie ?? '', nome: turma?.nome ?? '', turno: turma?.turno ?? 'Matutino', ativo: turma?.ativo ?? true, limite_alunos: turma?.limite_alunos != null ? String(turma.limite_alunos) : '', valor_parcela: turma?.valor_parcela != null ? String(turma.valor_parcela).replace('.', ',') : '' });
   const [series, setSeries] = useState<string[]>([]);
   const [erro, setErro] = useState('');
   useLimpaErro(erro, () => setErro(''), f);

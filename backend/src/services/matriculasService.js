@@ -7,12 +7,15 @@ import { agruparPorPessoa, carregar, gerarArquivos, padrao, ROTULOS, telefone, d
 import * as autentique from './autentique.js';
 import { precoDe, precosDoAno } from './precosService.js';
 import { chaveTxt, normTxt } from './series.js';
+import * as ficha from './fichaMedica.js';
 
 export const DOCS_ALUNO = [
   ['certidao', 'Certidão de nascimento'],
   ['historico', 'Histórico escolar / declaração de transferência'],
   ['residencia', 'Comprovante de residência'],
   ['foto', 'Foto 3x4 atualizada'],
+  ['vacina', 'Carteira de vacinação'],
+  ['doc_responsavel', 'Documento com foto do responsável'],
 ];
 export const CHAVES = ['contrato', 'termo1', 'termo2'];
 const ABERTOS = ['enviado', 'visualizado', 'assinado']; // assinaturas "vivas"
@@ -162,6 +165,8 @@ export async function estado(id) {
   const okDoc = (k) => !!m.docs_entregues?.[k]; // marcado pela secretaria ou anexado (anexar marca)
   const entregues = DOCS_ALUNO.filter(([k]) => okDoc(k)).length;
   const efetivada = m.status === 'ativa';
+  // ficha médica: sem ficha neste ano, sugere a última preenchida do aluno (rematrícula) para conferir
+  const fichaAnt = m.ficha_medica ? null : await db('matriculas').where({ aluno_id: m.aluno_id }).whereNot({ id }).whereNotNull('ficha_medica').orderBy('ano', 'desc').first('ano', 'ficha_medica');
 
   // documentos associados a cada tipo de evento (para os links da linha do tempo)
   const docsDoEvento = (tipo) => {
@@ -183,6 +188,11 @@ export async function estado(id) {
     turmas_disponiveis: [...new Map((await turmasDoAno(m.ano)).map((t) => [`${chaveTxt(t.serie)}|${t.turno}`, { serie: t.serie, turno: t.turno }])).values()],
     opcoes,
     contatos: { emails, celulares },
+    ficha_medica: {
+      ...ficha.definicao(), dados: m.ficha_medica || null,
+      anterior: fichaAnt ? { ano: fichaAnt.ano, dados: fichaAnt.ficha_medica } : null,
+      cadastro: { tipo_sanguineo: aluno.tipo_sanguineo || null },
+    },
     docs_aluno: DOCS_ALUNO.map(([chave, rotulo]) => ({ chave, rotulo, ok: okDoc(chave), arquivo: anexosAluno[chave] ? { id: anexosAluno[chave].id, nome: anexosAluno[chave].arquivo, mime: anexosAluno[chave].mime, enviado_em: anexosAluno[chave].created_at } : null })),
     documentos: docs,
     assinaturas: atuais.map((a) => ({
@@ -194,8 +204,8 @@ export async function estado(id) {
     eventos: evs.map((e) => ({ id: e.id, tipo: e.tipo, titulo: e.titulo, detalhe: e.detalhe, ocorrido_em: e.ocorrido_em, usuario: e.usuario, documentos: docsDoEvento(e.tipo) })),
     checks: {
       assinado, enviado: vivas.length > 0, manual_anexado: manualAnexado, manual_conferido: !!m.conferido_em,
-      docs_entregues: entregues, docs_total: DOCS_ALUNO.length, parcela: !!m.parcela1_confirmada_em,
-      pode_efetivar: !efetivada && assinado && entregues === DOCS_ALUNO.length && !!m.parcela1_confirmada_em,
+      docs_entregues: entregues, docs_total: DOCS_ALUNO.length, parcela: !!m.parcela1_confirmada_em, ficha: !!m.ficha_medica,
+      pode_efetivar: !efetivada && assinado && entregues === DOCS_ALUNO.length && !!m.ficha_medica && !!m.parcela1_confirmada_em,
     },
     driver: autentique.modo(),
   };
@@ -218,7 +228,7 @@ export async function atualizar(id, body, usuarioId) {
   const txtv = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim());
   if ('serie' in body) up.serie = txtv(body.serie);
   if ('turno' in body) {
-    if (body.turno && !['Manhã', 'Tarde', 'Integral'].includes(body.turno)) throw new HttpError(400, 'Turno inválido.');
+    if (body.turno && !['Matutino', 'Vespertino', 'Integral'].includes(body.turno)) throw new HttpError(400, 'Turno inválido.');
     up.turno = txtv(body.turno);
   }
   if ('tipo' in body) {
@@ -368,6 +378,30 @@ export async function anexarDocumentoAluno(id, chave, buffer, nomeOriginal, { us
     await evento(trx, id, 'documento_anexado', `${rotulo} recebido`, origem === 'familia' ? 'Enviado pela família pelo link da rematrícula.' : 'Enviado pela secretaria.', usuarioId);
     if (DOCS_ALUNO.every(([k]) => de[k])) await evento(trx, id, 'documentos_entregues', 'Documentos do aluno recebidos', `${DOCS_ALUNO.length} de ${DOCS_ALUNO.length} documentos enviados.`, usuarioId);
   });
+}
+
+/* ---------- ficha médica ---------- */
+// A secretaria pode corrigir a ficha mesmo depois de efetivar (informação de saúde muda ao longo do ano); a família só até a efetivação.
+export async function salvarFichaMedica(id, body, { usuarioId = null, origem = 'secretaria', nome = null } = {}) {
+  const m = await obter(id);
+  if (origem === 'familia' && m.status === 'ativa') throw new HttpError(409, 'Rematrícula já concluída. Para alterar a ficha médica, procure a secretaria.');
+  if (['cancelada', 'transferida'].includes(m.status)) throw new HttpError(409, 'Matrícula encerrada.');
+  const dados = { ...ficha.validar(body), _em: agora().toISOString(), _por: origem, _nome: nome };
+  await db.transaction(async (trx) => {
+    await trx('matriculas').where({ id }).update({ ficha_medica: JSON.stringify(dados), updated_at: agora() });
+    await evento(trx, id, 'ficha_medica', m.ficha_medica ? 'Ficha médica atualizada' : 'Ficha médica preenchida', origem === 'familia' ? 'Preenchida pela família pelo link da rematrícula.' : 'Preenchida pela secretaria.', usuarioId);
+  });
+}
+
+/** Ficha médica em Word (modelo da escola). Sem ficha preenchida, sai em branco com os dados do cadastro. */
+export async function fichaMedicaDocx(id, { branco = false } = {}) {
+  const m = await obter(id);
+  const { aluno, responsaveis } = await carregar(m.aluno_id);
+  const t = m.turma_id ? await db('turmas').where({ id: m.turma_id }).first() : null;
+  const turma = [t ? `${t.serie} ${t.nome}` : m.serie, t?.turno || m.turno].filter(Boolean).join(' · ');
+  const buffer = ficha.gerarDocx({ ficha: branco ? null : m.ficha_medica, aluno, responsaveis, respChave: m.responsavel_chave, turma });
+  const base = String(aluno.nome_completo || 'aluno').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 50);
+  return { buffer, nome: `Ficha_medica_${m.ano}_${base}.docx` };
 }
 
 export async function removerAnexoAluno(id, chave, usuarioId) {
@@ -634,11 +668,12 @@ export async function efetivar(id, usuarioId) {
   const f = [];
   if (!e.checks.assinado) f.push('assinatura do contrato e dos termos');
   if (e.checks.docs_entregues < e.checks.docs_total) f.push('documentos do aluno');
+  if (!e.checks.ficha) f.push('ficha médica');
   if (!e.checks.parcela) f.push('confirmação da 1ª parcela');
   if (f.length) throw new HttpError(409, `Falta concluir: ${f.join(', ')}.`);
   await db.transaction(async (trx) => {
     await trx('matriculas').where({ id }).update({ status: 'ativa', passo: 5, passo_max: 5, efetivada_em: agora(), efetivada_por: usuarioId, updated_at: agora() });
-    await trx('matricula_eventos').insert({ matricula_id: id, tipo: 'efetivada', titulo: 'Matrícula efetivada', detalhe: 'Contrato assinado, documentos entregues e 1ª parcela confirmada.', usuario_id: usuarioId });
+    await trx('matricula_eventos').insert({ matricula_id: id, tipo: 'efetivada', titulo: 'Matrícula efetivada', detalhe: 'Contrato assinado, documentos e ficha médica entregues e 1ª parcela confirmada.', usuario_id: usuarioId });
     // enturmação automática: só quando existe exatamente uma turma candidata (mesma série e turno) e ela não está lotada
     const mat = await trx('matriculas').where({ id }).first();
     if (!mat.turma_id) {

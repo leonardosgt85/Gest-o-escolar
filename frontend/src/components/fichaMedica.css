@@ -1,0 +1,23 @@
+/* Ficha médica: formulário usado na secretaria e no link da família (celular primeiro) */
+.fm { display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: #1c2447; }
+.fm-aviso { background: #fff6d6; color: #6b4e00; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.fm-topo { display: flex; flex-wrap: wrap; gap: 10px; }
+.fm-grow { flex: 1 1 260px; }
+.fm-txt { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #4a5378; }
+.fm-txt input, .fm-txt select, .fm-txt textarea { font: inherit; font-size: 15px; font-weight: 400; padding: 9px 10px; border: 1px solid #c3cae4; border-radius: 8px; color: #1c2447; background: #fff; min-height: 42px; }
+.fm-txt textarea { resize: vertical; }
+.fm-item { border: 1px solid #e1e5f3; border-radius: 10px; padding: 10px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.fm-item.dep { margin-left: 18px; border-style: dashed; }
+.fm-item.erro { border-color: #d0453b; background: #fff8f7; }
+.fm-item legend { padding: 0 4px; font-weight: 600; font-size: 14px; color: #0d1a6e; }
+.fm-item legend small { font-weight: 400; color: #6b7393; }
+.fm-ops { display: flex; flex-wrap: wrap; gap: 6px; }
+.fm-op { min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #c9d0e6; background: #fff; color: #0d1a6e; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.fm-op:hover:not(:disabled) { background: #f2f4fc; }
+.fm-op.on { background: #0d1a6e; border-color: #0d1a6e; color: #fff; }
+.fm-op:disabled { cursor: not-allowed; opacity: .6; }
+.fm-msg { color: #b3261e; font-size: 12px; }
+.fm-erro { background: #fde8e8; color: #8a1c1c; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.fm-salvar { align-self: flex-start; font: inherit; font-weight: 700; background: #0d1a6e; color: #fff; border: 0; border-radius: 8px; padding: 12px 20px; cursor: pointer; min-height: 44px; }
+.fm-salvar:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 600px) { .fm-item.dep { margin-left: 8px; } .fm-salvar { align-self: stretch; } }

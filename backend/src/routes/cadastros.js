@@ -80,7 +80,7 @@ const ocupacao = async (turmaId, exceto) => {
   return Number((await q.count('* as n').first()).n);
 };
 const msgCheia = (t) => `A turma ${t.serie} ${t.nome} (${t.turno}) está cheia (limite de ${t.limite_alunos} alunos). Crie outra turma da série ${t.serie} em Turmas e ano letivo.`;
-const TURNOS = ['Manhã', 'Tarde', 'Integral'];
+const TURNOS = ['Matutino', 'Vespertino', 'Integral'];
 router.get('/turmas', ler, wrap(async (req, res) => {
   const q = db('turmas as t')
     .select('t.*', db.raw("(select count(*) from matriculas m where m.turma_id = t.id and m.status = 'ativa')::int as alunos"))
@@ -160,7 +160,7 @@ router.delete('/turmas/:id', gravar, wrap(async (req, res) => {
 }));
 
 /* ---------- enturmação (aluno → turma) ---------- */
-const TURNO_ALIAS = { matutino: 'manhã', manha: 'manhã', vespertino: 'tarde' };
+const TURNO_ALIAS = { 'manhã': 'matutino', manha: 'matutino', tarde: 'vespertino' };
 const turnoNorm = (t) => { const k = txt(t).toLowerCase(); return TURNO_ALIAS[k] || k; };
 const mesmaSerie = (a, b) => txt(a).toLowerCase() === txt(b).toLowerCase();
 

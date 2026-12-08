@@ -124,6 +124,7 @@ export async function estadoPublico(token, { atualizar = false } = {}) {
       rotulo: ROTULOS[m.responsavel_chave], nome: resp.nome, cpf: formatarCpf(resp.cpf)?.replace(/^(\d{3})\.\d{3}\.\d{3}/, '$1.***.***') || null,
       ...Object.fromEntries(CAMPOS_RESP.map((k) => [k, resp[k] || ''])),
     } : null,
+    ficha_medica: { itens: e.ficha_medica.itens, sangue: e.ficha_medica.sangue, dados: e.ficha_medica.dados, anterior: e.ficha_medica.anterior, cadastro: e.ficha_medica.cadastro },
     docs: e.docs_aluno.map((d) => ({ chave: d.chave, rotulo: d.rotulo, enviado: d.ok, arquivo: d.arquivo ? d.arquivo.nome : null, enviado_em: d.arquivo?.enviado_em || null })),
     assinaturas: ['contrato', 'termo1', 'termo2'].map((c) => {
       const a = doDoc(c);
@@ -132,7 +133,8 @@ export async function estadoPublico(token, { atualizar = false } = {}) {
     modo_assinatura: m.assinatura_modo,
     etapas: {
       dados: !!m.dados_confirmados_em,
-      documentos: e.checks.docs_entregues === e.checks.docs_total,
+      documentos: e.checks.docs_entregues === e.checks.docs_total && e.checks.ficha,
+      ficha: e.checks.ficha,
       assinatura: e.checks.assinado,
       assinatura_enviada: e.checks.enviado || e.checks.assinado,
       parcela: !!m.parcela1_confirmada_em,
@@ -174,12 +176,19 @@ export async function anexarDoc(token, chave, buffer, nome) {
   await mat.anexarDocumentoAluno(m.id, chave, buffer, nome, { origem: 'familia' });
 }
 
+export async function salvarFicha(token, body) {
+  const m = await porToken(token);
+  const { responsaveis } = await carregar(m.aluno_id);
+  await mat.salvarFichaMedica(m.id, body, { origem: 'familia', nome: responsaveis[m.responsavel_chave]?.nome || null });
+}
+
 export async function iniciarAssinatura(token) {
   const m = await porToken(token);
   if (m.status === 'ativa') throw new HttpError(409, 'Rematrícula já concluída.');
   if (!m.dados_confirmados_em) throw new HttpError(409, 'Confirme seus dados antes de assinar.');
   const e = await mat.estado(m.id);
   if (e.checks.docs_entregues < e.checks.docs_total) throw new HttpError(409, 'Envie os documentos do aluno antes de assinar.');
+  if (!e.checks.ficha) throw new HttpError(409, 'Preencha a ficha médica antes de assinar.');
   if (!e.checks.enviado && !e.checks.assinado) {
     const { responsaveis } = await carregar(m.aluno_id);
     const resp = responsaveis[m.responsavel_chave];

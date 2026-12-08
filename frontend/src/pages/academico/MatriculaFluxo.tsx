@@ -8,6 +8,7 @@ import { Alert, Crumbs, Modal, useFlash, useLimpaErro } from '../../components/u
 import {
   CANAIS, NOMES_DOC, ORIGENS, SERIES, STATUS_ASSINATURA, TURNOS, baixar, brl, enviarArquivo, enviarPdf, quando, valorFinal, type Estado,
 } from '../../lib/matriculas';
+import FichaMedicaForm from '../../components/FichaMedicaForm';
 import './matriculas.css';
 
 const TITULOS = ['Pré-matrícula', 'Responsável e condições', 'Documentos', 'Assinatura', 'Efetivação'];
@@ -32,6 +33,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   const [envio, setEnvio] = useState<{ destino: string; erro: string; ok: string } | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [linkEnvio, setLinkEnvio] = useState<{ destino: string; erro: string; ok: string } | null>(null);
+  const [fichaAberta, setFichaAberta] = useState(false);
   const arquivos = useRef<Record<string, HTMLInputElement | null>>({});
   const efetivada = m.status === 'ativa';
   const passo = efetivada ? 5 : m.passo;
@@ -190,6 +192,20 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
             ))}
             <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 12 }}>Marque como entregue; anexar o arquivo (PDF ou foto, até 10 MB) é opcional e já marca como entregue. Na rematrícula a família também pode enviar pelo link abaixo.</p>
           </div>
+        <div className="card" style={{ marginTop: 12, padding: 12 }}>
+          <div className="f-lbl">Ficha médica</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+            {e.ficha_medica.dados
+              ? <span className="chip ok">Preenchida {e.ficha_medica.dados._por === 'familia' ? 'pela família' : 'na secretaria'} {quando(String(e.ficha_medica.dados._em || ''))}</span>
+              : <span className="chip warn">Pendente{e.ficha_medica.anterior ? ` · há ficha de ${e.ficha_medica.anterior.ano} para conferir` : ''}</span>}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn btn-accent" disabled={ocupado || !podeGravar} onClick={() => setFichaAberta(true)}>{e.ficha_medica.dados ? 'Ver / editar' : 'Preencher ficha'}</button>
+            {e.ficha_medica.dados && <button className="btn" disabled={ocupado} onClick={() => void exec(() => baixar(`/api${url}/ficha-medica.docx`))}><Icon name="fileDown" size={15} /> Baixar (Word)</button>}
+            <button className="btn" disabled={ocupado} onClick={() => void exec(() => baixar(`/api${url}/ficha-medica.docx?branco=1`))}><Icon name="fileDown" size={15} /> Ficha em branco</button>
+          </div>
+          <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 12 }}>A família pode preencher pelo link da rematrícula. Na matrícula nova, imprima a ficha em branco ou preencha aqui com a família.</p>
+        </div>
         {e.exige_upload && (
             <div className="card" style={{ marginTop: 12, padding: 12 }}>
               <div className="f-lbl">Link para a família</div>
@@ -316,6 +332,12 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
     setCancelando(false);
     await exec(async () => setE(await api.post<Estado>(`${url}/assinatura/cancelar`)), 'Envio cancelado. Os documentos foram apagados do provedor; você já pode enviar de novo.');
   }
+  const modalFicha = fichaAberta && (
+    <Modal wide title={`Ficha médica — ${e.aluno.nome}`} onClose={() => !ocupado && setFichaAberta(false)}>
+      <FichaMedicaForm ficha={e.ficha_medica} ocupado={ocupado} bloqueado={!podeGravar}
+        onSalvar={(dados) => exec(async () => { setE(await api.put<Estado>(`${url}/ficha-medica`, dados)); setFichaAberta(false); }, 'Ficha médica salva.')} />
+    </Modal>
+  );
   const modalCancelar = cancelando && (
     <Modal title="Cancelar envio para assinatura" onClose={() => setCancelando(false)}
       footer={<><button className="btn" onClick={() => setCancelando(false)}>Voltar</button><button className="btn btn-danger" onClick={() => void confirmarCancelamento()}><Icon name="trash" size={15} /> Cancelar envio</button></>}>
@@ -420,6 +442,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   const linhas: { t: string; det: string; ok: boolean; acao?: string; fn?: () => void }[] = [
     { t: 'Contrato e termos assinados', det: e.checks.assinado ? (m.assinatura_modo === 'manual' ? 'Assinatura manual conferida pela secretaria' : 'Assinados no Autentique') : 'Falta concluir a assinatura', ok: e.checks.assinado, acao: 'Ir para assinatura', fn: () => void irPara(4) },
     { t: 'Documentos do aluno entregues', det: `${e.checks.docs_entregues} de ${e.checks.docs_total} conferidos`, ok: e.checks.docs_entregues === e.checks.docs_total, acao: 'Conferir', fn: () => void irPara(3) },
+    { t: 'Ficha médica preenchida', det: e.checks.ficha ? `Preenchida ${e.ficha_medica.dados?._por === 'familia' ? 'pela família' : 'na secretaria'}` : 'Falta preencher (secretaria ou família pelo link)', ok: e.checks.ficha, acao: 'Preencher', fn: () => setFichaAberta(true) },
     { t: 'Primeira parcela paga', det: e.checks.parcela ? `Confirmada em ${quando(m.parcela1_confirmada_em)}` : 'Confirmação manual (o módulo financeiro ainda não existe)', ok: e.checks.parcela, acao: e.checks.parcela ? 'Desfazer' : 'Confirmar pagamento', fn: () => void exec(async () => setE(await api.post<Estado>(`${url}/parcela`, { confirmada: !e.checks.parcela }))) },
   ];
   const passo5 = (
@@ -446,7 +469,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   );
 
   const corpos: ReactNode[] = [passo1, passo2, passo3, m.assinatura_modo === 'manual' ? passo4Manual : passo4Auto, passo5];
-  const dicas = ['', '', 'Os documentos não bloqueiam o avanço, mas a matrícula só é efetivada com todos entregues (marcados ou anexados).', e.checks.assinado ? 'Assinatura concluída.' : 'Aguardando a assinatura para continuar.', e.checks.pode_efetivar ? 'Tudo certo para efetivar.' : 'Resolva as pendências acima para efetivar.'];
+  const dicas = ['', '', 'Os documentos e a ficha médica não bloqueiam o avanço, mas a matrícula só é efetivada com todos entregues e a ficha preenchida.', e.checks.assinado ? 'Assinatura concluída.' : 'Aguardando a assinatura para continuar.', e.checks.pode_efetivar ? 'Tudo certo para efetivar.' : 'Resolva as pendências acima para efetivar.'];
   const bloqueia = !podeGravar || ocupado || (passo === 4 && !e.checks.assinado) || (passo === 5 && !e.checks.pode_efetivar);
 
   return (
@@ -454,6 +477,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
       {modalEnvio}
       {modalLink}
       {modalCancelar}
+      {modalFicha}
       <Crumbs items={[{ label: 'Secretaria', to: '/secretaria' }, { label: 'Alunos', to: '/academico/alunos' }, { label: e.aluno.nome, to: `/academico/alunos/${e.aluno.id}/matriculas` }, { label: `${m.tipo === 'nova' ? 'Matrícula' : 'Rematrícula'} ${m.ano}` }]} />
       <div className="mat-top" style={{ marginTop: 10 }}>
         <Link className="btn" to={`/academico/alunos/${e.aluno.id}/matriculas`}><Icon name="back" size={14} /> Matrículas</Link>

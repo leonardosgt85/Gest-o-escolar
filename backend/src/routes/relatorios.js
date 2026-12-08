@@ -6,6 +6,9 @@ import * as diario from '../services/diarioService.js';
 import { gerarPdf } from '../services/diarioPdf.js';
 import * as relAluno from '../services/alunoRelatorioService.js';
 import { gerar as gerarPdfAluno } from '../services/alunoPdf.js';
+import { db } from '../db.js';
+import { compararSerie } from '../services/series.js';
+import { likeSeguro, semAcento, semAcentoSql } from '../util.js';
 
 const router = Router();
 const ler = can('academico.alunos', 1);
@@ -19,6 +22,38 @@ router.post('/documentos/gerar', ler, wrap(async (req, res) => {
   res.setHeader('Content-Type', mime);
   res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
   res.send(buffer);
+}));
+
+// Filtros do relatório do aluno: anos letivos e turmas do ano (com quantidade de alunos).
+const MAT_VALIDAS = ['pre_matricula', 'aguardando_documentos', 'aguardando_assinatura', 'aguardando_parcela', 'ativa', 'concluida'];
+router.get('/aluno-filtros', ler, wrap(async (req, res) => {
+  const anosSet = new Set([new Date().getFullYear()]);
+  for (const t of ['anos_letivos', 'turmas', 'matriculas']) (await db(t).distinct('ano')).forEach((x) => x.ano && anosSet.add(Number(x.ano)));
+  const anos = [...anosSet].sort((a, b) => b - a);
+  const ano = Number(req.query.ano) || anos[0];
+  const turmas = (await db('turmas as t').where('t.ano', ano)
+    .select('t.id', 't.serie', 't.nome', 't.turno', 't.ativo', db.raw('(select count(*) from matriculas m where m.turma_id = t.id and m.status = any(?))::int as alunos', [MAT_VALIDAS])))
+    .sort((a, b) => compararSerie(a.serie, b.serie) || String(a.nome).localeCompare(String(b.nome), 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR'));
+  res.json({ anos, ano, turmas });
+}));
+// Alunos do ano letivo filtrados por turma e/ou turno (período), com busca opcional.
+router.get('/aluno-lista', ler, wrap(async (req, res) => {
+  const ano = Number(req.query.ano) || new Date().getFullYear();
+  const q = db('matriculas as m').join('alunos as a', 'a.id', 'm.aluno_id').leftJoin('turmas as t', 't.id', 'm.turma_id')
+    .where('m.ano', ano).whereIn('m.status', MAT_VALIDAS).whereNull('a.excluido_em');
+  if (req.query.turma_id) q.where('m.turma_id', Number(req.query.turma_id));
+  // período: um ou mais turnos separados por vírgula (ex.: Matutino,Integral); aceita os nomes antigos
+  const ANTIGO = { 'Manhã': 'Matutino', Tarde: 'Vespertino' };
+  const turnos = String(req.query.turno || '').split(',').map((x) => ANTIGO[x.trim()] || x.trim()).filter(Boolean);
+  if (turnos.length) q.whereRaw('coalesce(t.turno, m.turno) = any(?)', [turnos]);
+  const busca = String(req.query.q || '').trim();
+  if (busca) {
+    const t = `%${likeSeguro(semAcento(busca))}%`;
+    q.where((b) => b.whereRaw(`${semAcentoSql('a.nome_completo')} like ?`, [t]).orWhereRaw("coalesce(a.matricula,'') like ?", [t]).orWhereRaw("coalesce(a.cpf,'') like ?", [t]));
+  }
+  const itens = await q.select('a.id', 'a.nome_completo', 'a.matricula', 'm.status', db.raw('coalesce(t.serie, m.serie) as serie'), 't.nome as turma', db.raw('coalesce(t.turno, m.turno) as turno'))
+    .orderBy('a.nome_completo').limit(500);
+  res.json({ ano, itens });
 }));
 
 // Relatório do aluno (visão 360°) e seus PDFs.

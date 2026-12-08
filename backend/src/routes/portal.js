@@ -15,6 +15,7 @@ router.post('/:token/documentos/:chave', express.raw({ type: '*/*', limit: '11mb
   await portal.anexarDoc(req.params.token, req.params.chave, req.body, String(req.query.arquivo || ''));
   res.json(await portal.estadoPublico(req.params.token));
 }));
+router.put('/:token/ficha-medica', wrap(async (req, res) => { await portal.salvarFicha(req.params.token, req.body); res.json(await portal.estadoPublico(req.params.token)); }));
 router.post('/:token/assinar', wrap(async (req, res) => { await portal.iniciarAssinatura(req.params.token); res.json(await portal.estadoPublico(req.params.token)); }));
 
 export default router;

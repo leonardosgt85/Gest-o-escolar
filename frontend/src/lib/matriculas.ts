@@ -30,7 +30,7 @@ export const CANAIS: { chave: 'email' | 'whatsapp' | 'sms'; label: string }[] = 
 export const NOMES_DOC: Record<string, string> = { contrato: 'Contrato', termo1: 'Termo 1 — Grupo de WhatsApp', termo2: 'Termo 2 — Redes sociais' };
 export const SERIES = ['Berçário', 'Maternal I', 'Maternal II', 'Pré I', 'Pré II', '1º ano', '2º ano', '3º ano', '4º ano', '5º ano', '6º ano', '7º ano', '8º ano', '9º ano', '1ª série EM', '2ª série EM', '3ª série EM'];
 export const ORIGENS = ['Link da rematrícula', 'Secretaria', 'Presencial'];
-export const TURNOS = ['Manhã', 'Tarde', 'Integral'];
+export const TURNOS = ['Matutino', 'Vespertino', 'Integral'];
 export const STATUS_ASSINATURA: Record<string, { label: string; kind: Kind }> = {
   enviado: { label: 'Enviado', kind: 'info' }, visualizado: { label: 'Visualizado', kind: 'warn' }, assinado: { label: 'Assinado', kind: 'ok' },
   recusado: { label: 'Recusado', kind: 'danger' }, cancelado: { label: 'Cancelado', kind: 'mute' },
@@ -72,6 +72,8 @@ export async function enviarArquivo(url: string, arquivo: File) {
   return data;
 }
 
+import type { FichaMedica } from '../components/FichaMedicaForm';
+
 export interface Estado {
   matricula: {
     id: number; aluno_id: number; ano: number; tipo: string; status: string; passo: number; passo_max: number; serie: string | null; turno: string | null;
@@ -85,6 +87,7 @@ export interface Estado {
   turmas_disponiveis: { serie: string; turno: string }[];
   contatos: { emails: { valor: string; rotulo: string; nome: string }[]; celulares: { e164: string; valor: string; rotulo: string; nome: string }[] };
   opcoes: { chave: string; chaves: string[]; rotulo: string; nome: string; cpf: string | null; email: string | null; celular: string | null }[];
+  ficha_medica: FichaMedica;
   docs_aluno: { chave: string; rotulo: string; ok: boolean; arquivo: { id: number; nome: string; mime: string; enviado_em: string } | null }[];
   exige_upload: boolean;
   portal: { ativo: boolean; expira_em: string | null; enviado_em: string | null; enviado_para: string | null; acesso_em: string | null; dados_confirmados_em: string | null };
@@ -92,7 +95,7 @@ export interface Estado {
   assinaturas: { id: number; chave: string; status: string; provedor: string; canal: string | null; link: string | null; enviado_em: string | null; visualizado_em: string | null; assinado_em: string | null; signatario_nome: string | null; signatario_contato: string | null }[];
   anexos: Record<string, { id: number; arquivo: string } | null>;
   eventos: { id: number; tipo: string; titulo: string; detalhe: string | null; ocorrido_em: string; usuario: string | null; documentos: { id: number; nome: string; versao: string }[] }[];
-  checks: { assinado: boolean; enviado: boolean; manual_anexado: boolean; manual_conferido: boolean; docs_entregues: number; docs_total: number; parcela: boolean; pode_efetivar: boolean };
+  checks: { assinado: boolean; enviado: boolean; manual_anexado: boolean; manual_conferido: boolean; docs_entregues: number; docs_total: number; parcela: boolean; ficha: boolean; pode_efetivar: boolean };
   driver: 'autentique' | 'simulado';
 }
 
