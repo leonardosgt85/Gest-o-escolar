@@ -32,6 +32,10 @@ import RelatorioDocumentos from './pages/academico/RelatorioDocumentos';
 import AlunoRelatorio from './pages/academico/AlunoRelatorio';
 import RelatorioDiarioMensal from './pages/academico/RelatorioDiarioMensal';
 import MatriculaPagina from './pages/academico/MatriculaPagina';
+import CalendarioEscolar from './pages/academico/CalendarioEscolar';
+import HorariosAula from './pages/academico/HorariosAula';
+import RelatorioCargaHoraria from './pages/academico/RelatorioCargaHoraria';
+import TurmaGrade from './pages/gerencial/TurmaGrade';
 
 function Protegido({ children }: { children: ReactElement }) {
   const { me, loading } = useAuth();
@@ -73,6 +77,9 @@ export default function App() {
         <Route path="academico/relatorios" element={<Exige perm="academico.alunos" alt="academico.diario"><Relatorios /></Exige>} />
         <Route path="academico/relatorios/aluno" element={<Exige perm="academico.alunos"><AlunoRelatorio /></Exige>} />
         <Route path="academico/relatorios/diario-mensal" element={<Exige perm="academico.diario"><RelatorioDiarioMensal /></Exige>} />
+        <Route path="academico/calendario" element={<Exige perm="academico.calendario"><CalendarioEscolar /></Exige>} />
+        <Route path="academico/horarios" element={<Exige perm="academico.calendario"><HorariosAula /></Exige>} />
+        <Route path="academico/relatorios/carga-horaria" element={<Exige perm="academico.diario"><RelatorioCargaHoraria /></Exige>} />
         <Route path="academico/relatorios/documentos" element={<Exige perm="academico.alunos"><RelatorioDocumentos /></Exige>} />
         <Route path="academico/alunos" element={<Exige perm="academico.alunos"><Alunos /></Exige>} />
         <Route path="academico/alunos/novo" element={<Exige perm="academico.alunos.inclusao"><AlunoForm /></Exige>} />
@@ -91,7 +98,8 @@ export default function App() {
         <Route path="gerencial/cadastros" element={<Exige perm="gerencial.cadastros"><Cadastros /></Exige>} />
         <Route path="gerencial/cadastros/itens" element={<Exige perm="gerencial.cadastros"><ItensCatalogo /></Exige>} />
         <Route path="gerencial/cadastros/disciplinas" element={<Exige perm="gerencial.cadastros"><Disciplinas /></Exige>} />
-        <Route path="gerencial/cadastros/turmas" element={<Exige perm="gerencial.cadastros"><Turmas /></Exige>} />
+        <Route path="gerencial/cadastros/turmas" element={<Exige perm="gerencial.cadastros" alt="academico.grade"><Turmas /></Exige>} />
+        <Route path="gerencial/cadastros/turmas/:id" element={<Exige perm="academico.grade" alt="gerencial.cadastros"><TurmaGrade /></Exige>} />
         <Route path="gerencial/cadastros/matriz" element={<Exige perm="gerencial.cadastros"><MatrizCurricular /></Exige>} />
         <Route path="gerencial/email" element={<Exige perm="gerencial.email"><EmailConfig /></Exige>} />
 

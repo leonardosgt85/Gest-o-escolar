@@ -59,7 +59,9 @@ router.delete('/disciplinas/:id', gravar, wrap(async (req, res) => {
   const id = Number(req.params.id);
   const prof = await db('usuario_disciplinas').where({ disciplina_id: id }).count('* as n').first();
   const mat = await db('matriz_curricular').where({ disciplina_id: id }).count('* as n').first();
-  if (Number(prof.n) || Number(mat.n)) throw new HttpError(409, 'Esta disciplina já está em uso (professores ou matriz curricular). Inative-a em vez de excluir.');
+  const grd = await db('grade_horaria').where({ disciplina_id: id }).count('* as n').first();
+  const cmp = await db('turma_componentes').where({ disciplina_id: id }).count('* as n').first();
+  if (Number(prof.n) || Number(mat.n) || Number(grd.n) || Number(cmp.n)) throw new HttpError(409, 'Esta disciplina já está em uso (professores, matriz curricular ou grade de aulas). Inative-a em vez de excluir.');
   if (!(await db('disciplinas').where({ id }).del())) throw new HttpError(404, 'Disciplina não encontrada.');
   res.json({ ok: true });
 }));
@@ -81,13 +83,18 @@ const ocupacao = async (turmaId, exceto) => {
 };
 const msgCheia = (t) => `A turma ${t.serie} ${t.nome} (${t.turno}) está cheia (limite de ${t.limite_alunos} alunos). Crie outra turma da série ${t.serie} em Turmas e ano letivo.`;
 const TURNOS = ['Matutino', 'Vespertino', 'Integral'];
-router.get('/turmas', ler, wrap(async (req, res) => {
+// Lista de turmas: também para quem só monta a grade (academico.grade). O valor da parcela só vai para quem
+// cuida de cadastros ou dos valores do ano letivo.
+const lerTurmas = (req, res, next) => (admin(req) || nivel(req, 'gerencial.cadastros') >= 1 || nivel(req, 'gerencial.usuarios') >= 1 || nivel(req, 'academico.grade') >= 1 ? next() : res.status(403).json({ error: 'Você não tem acesso a esta funcionalidade.' }));
+const veValores = (req) => admin(req) || nivel(req, 'gerencial.cadastros') >= 1 || nivel(req, 'academico.valores') >= 1;
+router.get('/turmas', lerTurmas, wrap(async (req, res) => {
   const q = db('turmas as t')
     .select('t.*', db.raw("(select count(*) from matriculas m where m.turma_id = t.id and m.status = 'ativa')::int as alunos"))
     .orderBy([{ column: 't.ano', order: 'desc' }, 't.serie', 't.nome', 't.turno']);
   if (req.query.ano) q.where('t.ano', Number(req.query.ano));
   // ano (mais novo primeiro) → série na ordem da escola (Infantil → Médio) → turma → turno
-  res.json((await q).sort((a, b) => b.ano - a.ano || compararSerie(a.serie, b.serie) || String(a.nome).localeCompare(String(b.nome), 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR')));
+  const lista = (await q).sort((a, b) => b.ano - a.ano || compararSerie(a.serie, b.serie) || String(a.nome).localeCompare(String(b.nome), 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR'));
+  res.json(veValores(req) ? lista : lista.map(({ valor_parcela, ...t }) => t));
 }));
 
 function validarTurma(b) {
@@ -137,12 +144,30 @@ router.post('/turmas/copiar-ano', gravar, wrap(async (req, res) => {
 }));
 
 router.post('/turmas', gravar, wrap(async (req, res) => {
-  const d = await prepararTurma(req.body);
+  const d = { ...(await prepararTurma(req.body)), ...(await camposCalendarioTurma(req.body)) };
   const [nova] = await db('turmas').insert(d).returning('*').catch(erroDup);
   res.status(201).json(nova);
 }));
+// Campos do calendário escolar (só os que vierem no corpo; a tela antiga continua funcionando sem eles)
+async function camposCalendarioTurma(b) {
+  const out = {};
+  const dataOk = (v, rot) => { if (v === '' || v === null) return null; if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw new HttpError(400, `${rot} inválida.`); return v; };
+  if ('calendario_id' in b) {
+    out.calendario_id = b.calendario_id ? inteiro(b.calendario_id, 'Calendário') : null;
+    if (out.calendario_id && !(await db('calendarios').where({ id: out.calendario_id }).first())) throw new HttpError(400, 'Calendário não encontrado.');
+  }
+  if ('horario_aula_id' in b) {
+    out.horario_aula_id = b.horario_aula_id ? inteiro(b.horario_aula_id, 'Horário de aula') : null;
+    if (out.horario_aula_id && !(await db('horarios_aula').where({ id: out.horario_aula_id }).first())) throw new HttpError(400, 'Horário de aula não encontrado.');
+  }
+  if ('data_inicio' in b) out.data_inicio = dataOk(b.data_inicio, 'Data de início');
+  if ('data_fim' in b) out.data_fim = dataOk(b.data_fim, 'Data de fim');
+  if (out.data_inicio && out.data_fim && out.data_fim < out.data_inicio) throw new HttpError(400, 'A data de fim da turma precisa ser depois do início.');
+  if ('minutos_hora_aula' in b) out.minutos_hora_aula = inteiro(b.minutos_hora_aula, 'Minutos da hora-aula', { min: 0, max: 120 }) ?? 45;
+  return out;
+}
 router.put('/turmas/:id', gravar, wrap(async (req, res) => {
-  const d = await prepararTurma(req.body, Number(req.params.id));
+  const d = { ...(await prepararTurma(req.body, Number(req.params.id))), ...(await camposCalendarioTurma(req.body)) };
   if (req.body.ativo !== undefined) d.ativo = !!req.body.ativo;
   if (d.limite_alunos) {
     const ocup = await ocupacao(req.params.id);
@@ -156,6 +181,37 @@ router.delete('/turmas/:id', gravar, wrap(async (req, res) => {
   const u = await db('matriculas').where({ turma_id: req.params.id }).count('* as n').first();
   if (Number(u.n)) throw new HttpError(409, 'Há alunos nesta turma. Inative-a em vez de excluir.');
   if (!(await db('turmas').where({ id: req.params.id }).del())) throw new HttpError(404, 'Turma não encontrada.');
+  res.json({ ok: true });
+}));
+
+/* ---------- componentes da turma (diferenças em relação à matriz da série) ---------- */
+const lerGrade = (req, res, next) => (admin(req) || nivel(req, 'academico.grade') >= 1 || nivel(req, 'gerencial.cadastros') >= 1 ? next() : res.status(403).json({ error: 'Você não tem acesso a esta funcionalidade.' }));
+const gravarGrade = (req, res, next) => (admin(req) || nivel(req, 'academico.grade') >= 2 ? next() : res.status(403).json({ error: 'Você não tem permissão para alterar a grade e os componentes da turma.' }));
+router.get('/turmas/:id/componentes', lerGrade, wrap(async (req, res) => {
+  const t = await db('turmas').where({ id: req.params.id }).first();
+  if (!t) throw new HttpError(404, 'Turma não encontrada.');
+  const matriz = await db('matriz_curricular as m').join('disciplinas as d', 'd.id', 'm.disciplina_id').where('m.ano', t.ano).whereRaw('lower(m.serie) = lower(?)', [t.serie])
+    .select('m.disciplina_id', 'd.nome as disciplina', 'm.carga_horaria', 'm.aulas_semana', 'm.ch_fases');
+  const comp = await db('turma_componentes as c').join('disciplinas as d', 'd.id', 'c.disciplina_id').where('c.turma_id', t.id).select('c.*', 'd.nome as disciplina');
+  res.json({ turma: { id: t.id, ano: t.ano, serie: t.serie, nome: t.nome, turno: t.turno }, matriz, componentes: comp });
+}));
+// Substitui as diferenças da turma: [{disciplina_id, carga_horaria, aulas_semana, tipo}]
+router.put('/turmas/:id/componentes', gravarGrade, wrap(async (req, res) => {
+  const t = await db('turmas').where({ id: req.params.id }).first();
+  if (!t) throw new HttpError(404, 'Turma não encontrada.');
+  const lista = (Array.isArray(req.body?.componentes) ? req.body.componentes : []).map((c) => {
+    const disciplina_id = inteiro(c.disciplina_id, 'Disciplina');
+    if (!disciplina_id) throw new HttpError(400, 'Escolha a disciplina.');
+    const tipo = c.tipo === 'extra' ? 'extra' : 'curricular';
+    return { turma_id: t.id, disciplina_id, carga_horaria: inteiro(c.carga_horaria, 'Carga horária', { max: 5000 }), aulas_semana: inteiro(c.aulas_semana, 'Aulas por semana', { max: 40 }), tipo };
+  });
+  if (new Set(lista.map((c) => c.disciplina_id)).size !== lista.length) throw new HttpError(400, 'Disciplina repetida.');
+  const validas = new Set(await db('disciplinas').whereIn('id', lista.map((c) => c.disciplina_id)).pluck('id'));
+  if (lista.some((c) => !validas.has(c.disciplina_id))) throw new HttpError(400, 'Disciplina inválida.');
+  await db.transaction(async (trx) => {
+    await trx('turma_componentes').where({ turma_id: t.id }).del();
+    if (lista.length) await trx('turma_componentes').insert(lista);
+  });
   res.json({ ok: true });
 }));
 
@@ -231,6 +287,16 @@ router.put('/matriz', gravar, wrap(async (req, res) => {
     aulas_semana: inteiro(b.aulas_semana, 'Aulas por semana', { max: 40 }),
     dias_semana: JSON.stringify(dias),
   };
+  // C.H. por bimestre (hora-aula) e unidade: só quando vierem no corpo
+  if ('ch_fases' in b) {
+    const f = Array.isArray(b.ch_fases) ? b.ch_fases.map((v, i) => inteiro(v, `C.H. do ${i + 1}º bimestre`, { max: 5000 })) : [];
+    if (f.length > 5) throw new HttpError(400, 'No máximo 5 fases.');
+    dados.ch_fases = f.some((v) => v !== null) ? JSON.stringify(f) : null;
+  }
+  if ('unidade_ch' in b) {
+    if (!['hora_aula', 'hora_relogio'].includes(b.unidade_ch)) throw new HttpError(400, 'Unidade da C.H. inválida.');
+    dados.unidade_ch = b.unidade_ch;
+  }
   await db('matriz_curricular').insert(dados).onConflict(['ano', 'serie', 'disciplina_id']).merge();
   res.json({ ok: true });
 }));
@@ -250,7 +316,7 @@ router.post('/matriz/copiar', gravar, wrap(async (req, res) => {
   let copiados = 0;
   for (const i of itens) {
     const r = await db('matriz_curricular')
-      .insert({ ano: para, serie: i.serie, disciplina_id: i.disciplina_id, carga_horaria: i.carga_horaria, aulas_semana: i.aulas_semana, dias_semana: JSON.stringify(i.dias_semana) })
+      .insert({ ano: para, serie: i.serie, disciplina_id: i.disciplina_id, carga_horaria: i.carga_horaria, aulas_semana: i.aulas_semana, dias_semana: JSON.stringify(i.dias_semana), ch_fases: i.ch_fases ? JSON.stringify(i.ch_fases) : null, unidade_ch: i.unidade_ch })
       .onConflict(['ano', 'serie', 'disciplina_id']).ignore().returning('id');
     copiados += r.length;
   }

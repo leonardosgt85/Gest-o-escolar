@@ -4,7 +4,7 @@ import { ACESSO, useAuth } from '../../auth';
 import { Alert, Crumbs, DataTable, Modal, useFlash, useConfirmar, useLimpaErro } from '../../components/ui';
 import DisciplinaSelect from '../../components/DisciplinaSelect';
 
-interface Item { id: number; ano: number; serie: string; disciplina_id: number; disciplina_nome: string; carga_horaria: number | null; aulas_semana: number | null; dias_semana: number[] }
+interface Item { id: number; ano: number; serie: string; disciplina_id: number; disciplina_nome: string; carga_horaria: number | null; aulas_semana: number | null; dias_semana: number[]; ch_fases: (number | null)[] | null; unidade_ch: string }
 const DIAS = [[1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'], [6, 'Sáb']] as const;
 const nomeDias = (d: number[]) => DIAS.filter(([n]) => d.includes(n)).map(([, r]) => r).join(', ') || '—';
 const anoAtual = new Date().getFullYear();
@@ -65,7 +65,8 @@ export default function MatrizCurricular() {
         cols={[
           { header: 'Série', render: (i) => i.serie },
           { header: 'Disciplina', render: (i) => <b>{i.disciplina_nome}</b> },
-          { header: 'Carga horária', width: 120, render: (i) => i.carga_horaria ?? '—' },
+          { header: 'C.H. (hora-aula)', width: 130, render: (i) => i.carga_horaria ?? '—' },
+          { header: 'C.H. por bimestre', width: 150, render: (i) => (i.ch_fases?.some((v) => v != null) ? i.ch_fases.map((v) => v ?? '—').join(' / ') : <span className="muted">anual ÷ fases</span>) },
           { header: 'Aulas/semana', width: 120, render: (i) => i.aulas_semana ?? '—' },
           { header: 'Dias das aulas', render: (i) => nomeDias(i.dias_semana) },
         ]}
@@ -82,6 +83,8 @@ function ItemModal({ item, ano, serieInicial, series, existentes, onEditar, onCl
   const [ch, setCh] = useState(String(item?.carga_horaria ?? ''));
   const [aulas, setAulas] = useState(String(item?.aulas_semana ?? ''));
   const [dias, setDias] = useState<number[]>(item?.dias_semana ?? []);
+  const [fases, setFases] = useState<string[]>(() => { const f = item?.ch_fases || []; return [0, 1, 2, 3].map((i) => (f[i] == null ? '' : String(f[i]))); });
+  const somaFases = fases.reduce((s, v) => s + (Number(v) || 0), 0);
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
   useLimpaErro(erro, () => setErro(''), `${serie}|${disc.join()}|${ch}|${aulas}|${dias.join()}`);
@@ -89,7 +92,7 @@ function ItemModal({ item, ano, serieInicial, series, existentes, onEditar, onCl
   const jaExiste = !item && disc[0] ? existentes.find((x) => x.disciplina_id === disc[0] && x.serie.trim().toLowerCase() === serie.trim().toLowerCase()) : undefined;
   async function gravar() {
     setErro(''); setSalvando(true);
-    try { await api.put('/cadastros/matriz', { ano: Number(ano), serie, disciplina_id: disc[0], carga_horaria: ch, aulas_semana: aulas, dias_semana: dias, novo: !item }); onSaved(); }
+    try { await api.put('/cadastros/matriz', { ano: Number(ano), serie, disciplina_id: disc[0], carga_horaria: ch, aulas_semana: aulas, dias_semana: dias, ch_fases: fases.some((v) => v !== '') ? fases.map((v) => (v === '' ? null : Number(v))) : [], novo: !item }); onSaved(); }
     catch (e) { setErro(e instanceof Error ? e.message : String(e)); } finally { setSalvando(false); }
   }
   return (
@@ -103,15 +106,21 @@ function ItemModal({ item, ano, serieInicial, series, existentes, onEditar, onCl
           <datalist id="m-series">{series.map((s) => <option key={s} value={s} />)}</datalist>
         </div>
         <div className="field span-4"><label>Disciplina</label>{item ? <b>{item.disciplina_nome}</b> : <DisciplinaSelect value={disc} onChange={setDisc} rotulo="Disciplina" />}</div>
-        <div className="field span-2"><label htmlFor="m-ch">Carga horária anual (horas)</label><input id="m-ch" className="input" inputMode="numeric" value={ch} onChange={(e) => setCh(e.target.value.replace(/\D/g, ''))} /></div>
+        <div className="field span-2"><label htmlFor="m-ch">C.H. anual (hora-aula)</label><input id="m-ch" className="input" inputMode="numeric" value={ch} onChange={(e) => setCh(e.target.value.replace(/\D/g, ''))} /></div>
         <div className="field span-2"><label htmlFor="m-aulas">Aulas por semana</label><input id="m-aulas" className="input" inputMode="numeric" value={aulas} onChange={(e) => setAulas(e.target.value.replace(/\D/g, ''))} /></div>
+        <div className="field span-4"><label>C.H. por bimestre (opcional)</label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {fases.map((v, i) => <input key={i} className="input" style={{ width: 80 }} inputMode="numeric" aria-label={`C.H. do ${i + 1}º bimestre`} placeholder={`${i + 1}º`} value={v} onChange={(e) => setFases((f) => f.map((x, j) => (j === i ? e.target.value.replace(/\D/g, '') : x)))} />)}
+          </div>
+          <small className="muted">Em branco, a meta de cada bimestre é a C.H. anual dividida pelo nº de bimestres.{somaFases > 0 && Number(ch) > 0 && somaFases !== Number(ch) ? ` Atenção: a soma (${somaFases}) difere da C.H. anual (${ch}).` : ''}</small>
+        </div>
         <div className="field span-4"><label>Dias da semana das aulas</label>
           <div className="dias" role="group" aria-label="Dias da semana">
             {DIAS.map(([n, r]) => <button key={n} type="button" className="chip" aria-pressed={dias.includes(n)} onClick={() => setDias((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n]))}>{r}</button>)}
           </div>
           {Number(aulas) > 0 && dias.length > 0 && <small className="muted" style={{ display: 'block', marginBottom: 4 }}>{Number(aulas)} aula{Number(aulas) === 1 ? '' : 's'} por semana em {dias.length} dia{dias.length === 1 ? '' : 's'}{Number(aulas) > dias.length ? ` (mais de uma aula em alguns dias).` : '.'}</small>}
           {Number(aulas) > 0 && dias.length > Number(aulas) && <Alert kind="info">Há {dias.length} dias marcados e só {Number(aulas)} aula{Number(aulas) === 1 ? '' : 's'} por semana: algum dia ficará sem aula. Confira se é isso mesmo.</Alert>}
-          <small className="muted">Esses dias geram as colunas do diário de classe. Pode ficar em branco por enquanto.</small>
+          <small className="muted">Usados nas aulas previstas só quando a turma não tem grade de aulas (Turmas › Grade e aulas previstas). As diferenças de uma turma (ex.: Integral) ficam na aba “C.H. da turma”.</small>
         </div>
       </div>
     </Modal>

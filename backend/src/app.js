@@ -18,6 +18,7 @@ import relatoriosRoutes from './routes/relatorios.js';
 import cadastrosRoutes from './routes/cadastros.js';
 import diarioRoutes from './routes/diario.js';
 import itensRoutes from './routes/itens.js';
+import calendarioRoutes from './routes/calendario.js';
 import { assinaturaWebhookValida } from './services/autentique.js';
 import { processarWebhook } from './services/matriculasService.js';
 import { OPCOES } from './fields.js';
@@ -53,6 +54,7 @@ export function createApp() {
   app.use('/api/cadastros', requireAuth, cadastrosRoutes);
   app.use('/api/diario', requireAuth, diarioRoutes);
   app.use('/api/itens', requireAuth, itensRoutes);
+  app.use('/api/calendario', requireAuth, calendarioRoutes);
   app.use('/api/configuracoes', requireAuth, configuracoesRoutes);
   app.use('/api/portal', portalRoutes); // público: o token do link é a credencial
 
@@ -60,7 +62,7 @@ export function createApp() {
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
-    if (err.status) return res.status(err.status).json({ error: err.message });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande (limite 8MB).' });
     console.error(err);
     res.status(500).json({ error: 'Erro interno do servidor.' });

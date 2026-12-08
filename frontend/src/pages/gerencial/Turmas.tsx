@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, qs } from '../../api';
 import { ACESSO, useAuth } from '../../auth';
 import { Alert, Crumbs, DataTable, Modal, useFlash, useConfirmar, useLimpaErro } from '../../components/ui';
 
 type Flash = ReturnType<typeof useFlash>;
 
-interface Turma { id: number; ano: number; serie: string; nome: string; turno: string; ativo: boolean; alunos: number; valor_parcela: number | string | null; limite_alunos: number | null }
+interface Turma { id: number; ano: number; serie: string; nome: string; turno: string; ativo: boolean; alunos: number; valor_parcela: number | string | null; limite_alunos: number | null; calendario_id?: number | null; horario_aula_id?: number | null; data_inicio?: string | null; data_fim?: string | null; minutos_hora_aula?: number }
 const brl = (v: number | string | null) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 const TURNOS = ['Matutino', 'Vespertino', 'Integral'];
 const anoAtual = new Date().getFullYear();
 
 export default function Turmas() {
   const { can } = useAuth();
+  const nav = useNavigate();
   const manut = can('gerencial.cadastros', ACESSO.manutencao);
+  const verGrade = can('academico.grade', ACESSO.consulta) || can('gerencial.cadastros', ACESSO.consulta);
+  // valor da parcela: só para quem mantém cadastros ou os valores do ano letivo
+  const verValores = manut || can('academico.valores', ACESSO.consulta);
   const [ano, setAno] = useState(String(anoAtual));
   const [lista, setLista] = useState<Turma[]>([]);
   const [sel, setSel] = useState<Turma | null>(null);
@@ -41,12 +46,13 @@ export default function Turmas() {
       {conf.dialog}
       <div className="toolbar">
         {manut && <button className="btn btn-green" onClick={() => setModal({})}>Nova</button>}
-        <button className="btn btn-orange" disabled={!sel || !manut} onClick={() => sel && setModal({ t: sel })}>Editar</button>
+        {manut && <button className="btn btn-orange" disabled={!sel} onClick={() => sel && setModal({ t: sel })}>Editar</button>}
         {manut && <button className="btn" disabled={!sel} onClick={() => sel && void excluir(sel)}>Excluir</button>}
+        {verGrade && <button className="btn" disabled={!sel} onClick={() => sel && nav(`/gerencial/cadastros/turmas/${sel.id}`)}>Grade e aulas previstas</button>}
         {manut && <button className="btn" onClick={() => setEntur(true)}>Enturmar alunos</button>}
         <label className="switch">Ano letivo <input className="input" style={{ width: 90, marginLeft: 6 }} type="number" min={2000} max={2100} value={ano} onChange={(e) => setAno(e.target.value)} /></label>
       </div>
-      {lista.filter((t) => t.ativo && t.limite_alunos && t.alunos >= t.limite_alunos).map((t) => (
+      {manut && lista.filter((t) => t.ativo && t.limite_alunos && t.alunos >= t.limite_alunos).map((t) => (
         <Alert key={t.id} kind="info">Turma {t.serie} {t.nome} ({t.turno}) está cheia ({t.alunos}/{t.limite_alunos}). Crie outra turma da série {t.serie} para novos alunos.</Alert>
       ))}
       {manut && <PlanoAno ano={ano} onCopiado={() => void carregar()} onMsg={flash} />}
@@ -57,13 +63,13 @@ export default function Turmas() {
         rowKey={(t) => t.id}
         selectedKey={sel?.id}
         onSelect={setSel}
-        onOpen={(t) => manut && setModal({ t })}
+        onOpen={(t) => (manut ? setModal({ t }) : verGrade && nav(`/gerencial/cadastros/turmas/${t.id}`))}
         empty="Nenhuma turma neste ano. Use “Nova” para cadastrar."
         cols={[
           { header: 'Série', render: (t) => <b>{t.serie}</b> },
           { header: 'Turma', width: 90, render: (t) => t.nome },
           { header: 'Turno', width: 110, render: (t) => t.turno },
-          { header: 'Parcela', width: 120, render: (t) => (Number(t.valor_parcela) > 0 ? brl(t.valor_parcela) : <span className="badge warn">Sem valor</span>) },
+          ...(verValores ? [{ header: 'Parcela', width: 120, render: (t: Turma) => (Number(t.valor_parcela) > 0 ? brl(t.valor_parcela) : <span className="badge warn">Sem valor</span>) }] : []),
           { header: 'Alunos', width: 130, render: (t) => (t.limite_alunos ? <>{t.alunos}/{t.limite_alunos} {t.alunos >= t.limite_alunos && <span className="badge warn">Cheia</span>}</> : t.alunos) },
           { header: 'Situação', width: 100, render: (t) => <span className={`badge ${t.ativo ? 'ok' : 'off'}`}>{t.ativo ? 'Ativa' : 'Inativa'}</span> },
         ]}
@@ -75,8 +81,14 @@ export default function Turmas() {
 }
 
 function TurmaModal({ turma, anoPadrao, onClose, onSaved }: { turma?: Turma; anoPadrao: string; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ ano: turma?.ano ?? Number(anoPadrao), serie: turma?.serie ?? '', nome: turma?.nome ?? '', turno: turma?.turno ?? 'Matutino', ativo: turma?.ativo ?? true, limite_alunos: turma?.limite_alunos != null ? String(turma.limite_alunos) : '', valor_parcela: turma?.valor_parcela != null ? String(turma.valor_parcela).replace('.', ',') : '' });
+  const [f, setF] = useState({ ano: turma?.ano ?? Number(anoPadrao), serie: turma?.serie ?? '', nome: turma?.nome ?? '', turno: turma?.turno ?? 'Matutino', ativo: turma?.ativo ?? true, limite_alunos: turma?.limite_alunos != null ? String(turma.limite_alunos) : '', valor_parcela: turma?.valor_parcela != null ? String(turma.valor_parcela).replace('.', ',') : '',
+    calendario_id: turma?.calendario_id ? String(turma.calendario_id) : '', horario_aula_id: turma?.horario_aula_id ? String(turma.horario_aula_id) : '', data_inicio: turma?.data_inicio || '', data_fim: turma?.data_fim || '', minutos_hora_aula: String(turma?.minutos_hora_aula ?? 45) });
   const [series, setSeries] = useState<string[]>([]);
+  const [cals, setCals] = useState<{ id: number; descricao: string; padrao: boolean; data_inicio: string; data_fim: string }[]>([]);
+  const [hors, setHors] = useState<{ id: number; descricao: string; turno: string | null; ativo: boolean }[]>([]);
+  useEffect(() => { api.get(`/calendario${qs({ ano: f.ano })}`).then(setCals).catch(() => setCals([])); }, [f.ano]);
+  useEffect(() => { api.get('/calendario/horarios').then(setHors).catch(() => setHors([])); }, []);
+  const padrao = cals.find((c) => c.padrao);
   const [erro, setErro] = useState('');
   useLimpaErro(erro, () => setErro(''), f);
   const [salvando, setSalvando] = useState(false);
@@ -102,6 +114,22 @@ function TurmaModal({ turma, anoPadrao, onClose, onSaved }: { turma?: Turma; ano
         </div>
         <div className="field span-2"><label htmlFor="t-valor">Valor da parcela (R$)</label><input id="t-valor" className="input" inputMode="decimal" placeholder="0,00" value={f.valor_parcela} onChange={(e) => setF({ ...f, valor_parcela: e.target.value.replace(/[^\d,.]/g, '') })} /></div>
         <div className="field span-2"><label htmlFor="t-lim">Limite de alunos</label><input id="t-lim" className="input" inputMode="numeric" placeholder="Sem limite" value={f.limite_alunos} onChange={(e) => setF({ ...f, limite_alunos: e.target.value.replace(/\D/g, '') })} /><small className="muted">Ao lotar, a turma bloqueia novas enturmações e avisa para criar outra da mesma série.</small></div>
+        <div className="field span-4" style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 2 }}><b>Calendário e horário</b></div>
+        <div className="field span-2"><label htmlFor="t-cal">Calendário</label>
+          <select id="t-cal" className="input" value={f.calendario_id} onChange={(e) => setF({ ...f, calendario_id: e.target.value })}>
+            <option value="">{padrao ? `Padrão do ano (${padrao.descricao})` : 'Padrão do ano (nenhum cadastrado)'}</option>
+            {cals.map((c) => <option key={c.id} value={c.id}>{c.descricao}</option>)}
+          </select>
+        </div>
+        <div className="field span-2"><label htmlFor="t-hor">Horário de aula</label>
+          <select id="t-hor" className="input" value={f.horario_aula_id} onChange={(e) => setF({ ...f, horario_aula_id: e.target.value })}>
+            <option value="">Não definido</option>
+            {hors.filter((h) => h.ativo || String(h.id) === f.horario_aula_id).map((h) => <option key={h.id} value={h.id}>{h.descricao}{h.turno ? ` (${h.turno})` : ''}</option>)}
+          </select>
+        </div>
+        <div className="field"><label htmlFor="t-ini">Início das aulas</label><input id="t-ini" className="input" type="date" value={f.data_inicio} onChange={(e) => setF({ ...f, data_inicio: e.target.value })} /></div>
+        <div className="field"><label htmlFor="t-fim">Fim das aulas</label><input id="t-fim" className="input" type="date" value={f.data_fim} onChange={(e) => setF({ ...f, data_fim: e.target.value })} /></div>
+        <div className="field span-2"><label htmlFor="t-min">Minutos da hora-aula</label><input id="t-min" className="input" inputMode="numeric" value={f.minutos_hora_aula} onChange={(e) => setF({ ...f, minutos_hora_aula: e.target.value.replace(/\D/g, '') })} /><small className="muted">Só para mostrar horas-relógio no relatório de C.H. (a meta é em hora-aula). Datas em branco: vale o período do calendário.</small></div>
         {turma && <div className="field span-4"><label className="switch"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Turma ativa</label></div>}
       </div>
     </Modal>

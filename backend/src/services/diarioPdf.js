@@ -59,7 +59,11 @@ export async function gerarPdf(d) {
   /* ---------- 1) chamada do mês ---------- */
   const N = d.diasNoMes;
   const wNum = 18, wNome = 170, wFal = 34, wNota = 30, wMg = 38;
-  const wDia = (W - 2 * M - wNum - wNome - wFal - 3 * wNota - wMg) / N;
+  // colunas de notas = avaliações do esquema da disciplina (ex.: P.M., P.B., Sim.) + M. Geral calculada
+  const avs = d.avaliacoes || [];
+  const nAv = avs.length;
+  const corte = d.media ?? 6;
+  const wDia = (W - 2 * M - wNum - wNome - wFal - nAv * wNota - wMg) / N;
   const hL = 12, hH = 11;
   const xNome = M + wNum, xDia = xNome + wNome, xFal = xDia + wDia * N;
   const colDia = (i) => xDia + wDia * i;
@@ -74,7 +78,7 @@ export async function gerarPdf(d) {
       celula(colDia(i), y - 2 * hH, wDia, hH, SEM[new Date(d.ano, d.mes - 1, dia).getDay()], { size: 6, fill: fimSemana(dia) ? cinza : undefined });
     }
     celula(colDia(0), y, wDia * N, hH, 'ANOTAÇÕES DA FREQUÊNCIA DAS AULAS', { f: bold, size: 6.5, fill: cinza });
-    [['FALTAS', wFal], ['P.M.', wNota], ['P.B.', wNota], ['Sim.', wNota], ['M. Geral', wMg]].reduce((x, [t, w]) => { celula(x, y - 2 * hH, w, 2 * hH, t, { f: bold, fill: cinza }); return x + w; }, xFal);
+    [['FALTAS', wFal], ...avs.map((a) => [a.nome, wNota]), ['M. Geral', wMg]].reduce((x, [t, w]) => { celula(x, y - 2 * hH, w, 2 * hH, t, { f: bold, fill: cinza }); return x + w; }, xFal);
     return y - 2 * hH;
   };
 
@@ -92,10 +96,8 @@ export async function gerarPdf(d) {
       celula(colDia(k), y, wDia, hL, mk === 'F' ? 'F' : mk === 'P' ? '•' : '', { f: mk === 'F' ? bold : reg, size: mk === 'F' ? 7 : 8, fill: fimSemana(dia) ? rgb(0.95, 0.95, 0.95) : undefined, cor: mk === 'F' ? vermelho : preto });
     }
     celula(xFal, y, wFal, hL, l ? String(l.faltas) : '', { f: bold });
-    celula(xFal + wFal, y, wNota, hL, l ? nota(l.pm) : '');
-    celula(xFal + wFal + wNota, y, wNota, hL, l ? nota(l.pb) : '');
-    celula(xFal + wFal + 2 * wNota, y, wNota, hL, l ? nota(l.sim) : '');
-    celula(xFal + wFal + 3 * wNota, y, wMg, hL, l ? nota(l.media) : '', { f: bold });
+    avs.forEach((a, k) => { const v = l?.notas?.[a.id]; celula(xFal + wFal + k * wNota, y, wNota, hL, v === null || v === undefined ? '' : nota(Math.trunc(v * 10 + 1e-9) / 10)); }); // nota exibida truncada em 1 casa, como no SAE
+    celula(xFal + wFal + nAv * wNota, y, wMg, hL, l ? nota(l.media) : '', { f: bold, cor: l && l.media !== null && l.media < corte ? vermelho : preto });
   }
   // linha de aulas dadas no dia
   if (y - hL < 50) { rodape(); y = cabTabela(cabecalho(true)); }
@@ -104,8 +106,8 @@ export async function gerarPdf(d) {
   const porDia = Object.fromEntries(d.aulas.map((a) => [a.dia, a.aulas]));
   for (let k = 0; k < N; k += 1) celula(colDia(k), y, wDia, hL, porDia[k + 1] ? String(porDia[k + 1]) : '', { size: 6.5, fill: fimSemana(k + 1) ? rgb(0.95, 0.95, 0.95) : undefined });
   const totalAulas = d.aulas.reduce((s, a) => s + a.aulas, 0);
-  celula(xFal, y, wFal + 3 * wNota + wMg, hL, `Total no mês: ${totalAulas}`, { f: bold, size: 6.5, fill: cinza });
-  page.drawText('•  presente      F  falta (conta pelo nº de aulas do dia)      P.M./P.B./Sim. e M. Geral = notas do bimestre (média simples)', { x: M, y: y - 11, size: 6.5, font: reg, color: preto });
+  celula(xFal, y, wFal + nAv * wNota + wMg, hL, `Total no mês: ${totalAulas}`, { f: bold, size: 6.5, fill: cinza });
+  page.drawText(`•  presente      F  falta (conta pelo nº de aulas do dia)      ${avs.map((a) => a.nome).join('/')} = avaliações do bimestre  ·  M. Geral = ${d.formulaMedia || ''}, arredondada`, { x: M, y: y - 11, size: 6.5, font: reg, color: preto });
   rodape();
 
   /* ---------- 2) conteúdo ministrado ---------- */

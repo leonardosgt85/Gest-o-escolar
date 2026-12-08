@@ -66,7 +66,8 @@ export async function gerar(d, secoes, titulo) {
       if (!d.notas) vazio('Sem turma ou sem permissão para ver notas.');
       else for (const b of d.notas.bimestres.filter((x) => x.linhas.length)) {
         garante(60); page.drawText(`${b.bimestre}º bimestre${b.mediaGeral !== null ? `  ·  média geral ${nota(b.mediaGeral)}` : ''}`, { x: M, y, size: 10, font: bold, color: texto }); y -= 14;
-        tabela([{ t: 'DISCIPLINA', w: 5, b: 1 }, { t: 'P.M.', w: 1 }, { t: 'P.B.', w: 1 }, { t: 'SIMULADO', w: 1.4 }, { t: 'MÉDIA', w: 1.2, b: 1 }, { t: 'FALTAS', w: 1.2 }], b.linhas.map((l) => [l.disciplina, nota(l.pm), nota(l.pb), nota(l.sim), nota(l.media), l.faltas]), { corCol: (i, l) => (i === 4 && l[4] !== '' && Number(String(l[4]).replace(',', '.')) < 6 ? vermelho : null) });
+        const corte = d.notas.media ?? 6;
+        tabela([{ t: 'DISCIPLINA', w: 4, b: 1 }, { t: 'AVALIAÇÕES', w: 4.2 }, { t: 'MÉDIA', w: 1.2, b: 1 }, { t: 'FALTAS', w: 1.2 }], b.linhas.map((l) => [l.disciplina, (l.avaliacoes || []).filter((a) => a.valor !== null).map((a) => `${a.nome} ${nota(a.valor)}`).join('  ·  '), nota(l.media), l.faltas]), { corCol: (i, l) => (i === 2 && l[2] !== '' && Number(String(l[2]).replace(',', '.')) < corte ? vermelho : null) });
       }
       if (d.notas && !d.notas.bimestres.some((x) => x.linhas.length)) vazio('Nenhuma nota lançada neste ano.');
     }

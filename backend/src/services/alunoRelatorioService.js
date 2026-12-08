@@ -3,7 +3,7 @@
 import { db } from '../db.js';
 import { HttpError } from '../util.js';
 import { DOCS_ALUNO } from './matriculasService.js';
-import { media } from './diarioService.js';
+import * as notasSvc from './notasService.js';
 import * as itens from './itensService.js';
 
 const nv = (ctx, k) => (ctx.usuario.nivel === 'Administrador' ? 9 : ctx.permissoes[k] ?? 0);
@@ -50,19 +50,30 @@ export async function dados(ctx, alunoId, ano) {
 
   // notas e frequência (Diário)
   if (out.permissoes.notas && turma) {
-    const rows = await db('diario_notas as n').join('disciplinas as d', 'd.id', 'n.disciplina_id')
-      .where({ 'n.turma_id': turma.id, 'n.aluno_id': alunoId }).select('d.id as did', 'd.nome', 'n.bimestre', 'n.pm', 'n.pb', 'n.sim').orderBy('d.nome');
+    // notas pelo esquema de cada disciplina (avaliações + M. Geral calculada e arredondada pela fórmula)
+    const pares = await db('diario_notas_parciais as n').join('disciplinas as d', 'd.id', 'n.disciplina_id')
+      .where({ 'n.turma_id': turma.id, 'n.aluno_id': alunoId }).distinct('d.id as did', 'd.nome', 'n.bimestre').orderBy('d.nome');
+    const fml = await notasSvc.formulaDaTurma(turma);
+    const esquemas = new Map();
+    const rows = [];
+    for (const p of pares) {
+      if (!esquemas.has(p.did)) esquemas.set(p.did, await notasSvc.esquemaDaDisciplina(turma, p.did));
+      const nt = await notasSvc.notasBimestre(turma, p.did, p.bimestre, { esquema: esquemas.get(p.did), ...fml });
+      const n = nt.porAluno.get(alunoId);
+      if (!n) continue;
+      rows.push({ did: p.did, nome: p.nome, bimestre: p.bimestre, media: n.media, avaliacoes: nt.avaliacoes.map((a) => ({ nome: a.nome, valor: notasSvc.truncar(n.valores[a.id] ?? null, 1) })) });
+    }
     const aulas = await db('diario_aulas as a').join('disciplinas as d', 'd.id', 'a.disciplina_id').where('a.turma_id', turma.id)
       .groupBy('d.id', 'd.nome', 'a.bimestre').select('d.id as did', 'd.nome', 'a.bimestre').sum({ dadas: 'a.aulas' });
     const faltas = await db('diario_frequencia as f').join('diario_aulas as a', 'a.id', 'f.aula_id').where({ 'a.turma_id': turma.id, 'f.aluno_id': alunoId, 'f.status': 'F' })
       .groupBy('a.disciplina_id', 'a.bimestre').select('a.disciplina_id as did', 'a.bimestre').sum({ n: 'a.aulas' });
     const fk = (did, b) => Number(faltas.find((x) => x.did === did && x.bimestre === b)?.n || 0);
     const bim = [1, 2, 3, 4].map((b) => {
-      const linhas = rows.filter((r) => r.bimestre === b).map((r) => ({ disciplina: r.nome, pm: num(r.pm), pb: num(r.pb), sim: num(r.sim), media: media(r.pm, r.pb, r.sim), faltas: fk(r.did, b) }));
+      const linhas = rows.filter((r) => r.bimestre === b).map((r) => ({ disciplina: r.nome, avaliacoes: r.avaliacoes, media: r.media, faltas: fk(r.did, b) }));
       const ms = linhas.map((l) => l.media).filter((m) => m !== null);
       return { bimestre: b, linhas, mediaGeral: ms.length ? r1(ms.reduce((a, c) => a + c, 0) / ms.length) : null };
     });
-    out.notas = { bimestres: bim, bimestreAtual: [...bim].reverse().find((b) => b.linhas.length)?.bimestre || 1 };
+    out.notas = { media: Number(fml.formula.media), bimestres: bim, bimestreAtual: [...bim].reverse().find((b) => b.linhas.length)?.bimestre || 1 };
     const porDisc = new Map();
     for (const a of aulas) { const e = porDisc.get(a.did) || { disciplina: a.nome, dadas: 0, faltas: 0 }; e.dadas += Number(a.dadas); porDisc.set(a.did, e); }
     for (const f of faltas) { const e = porDisc.get(f.did); if (e) e.faltas += Number(f.n); }

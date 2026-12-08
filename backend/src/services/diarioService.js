@@ -1,6 +1,8 @@
 // Diário de classe por turma (sala) × disciplina: chamada, provas (P.M., P.B., Simulado) e média geral simples.
 import { db } from '../db.js';
 import { HttpError } from '../util.js';
+import * as calendario from './calendarioService.js';
+import * as notasSvc from './notasService.js';
 
 const hojeIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Cuiaba' });
 
@@ -56,44 +58,60 @@ const bim = (v) => {
   if (!Number.isInteger(n) || n < 1 || n > 4) throw new HttpError(400, 'Bimestre inválido (1 a 4).');
   return n;
 };
-const nota = (v, rot) => {
-  if (v === '' || v === null || v === undefined) return null;
-  const n = Number(String(v).replace(',', '.'));
-  if (!Number.isFinite(n) || n < 0 || n > 10) throw new HttpError(400, `${rot}: informe uma nota de 0 a 10.`);
-  return Math.round(n * 10) / 10;
-};
-export const media = (pm, pb, sim) => {
-  const v = [pm, pb, sim].filter((x) => x !== null && x !== undefined).map(Number);
-  return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null;
-};
+
+// Calendário da turma para a tela do diário: dias não letivos (cinza e bloqueados), dias com aula na grade e "dadas X de Y".
+async function infoCalendario(turma, disciplinaId) {
+  const cal = await calendario.calendarioDaTurma(turma);
+  const cfg = await calendario.config();
+  if (!cal) return { semCalendario: true, aviso: 'Turma sem calendário: os dias letivos e o bimestre seguem a regra antiga (pelo mês).', bloquearNaoLetivo: cfg.bloquear_nao_letivo };
+  const per = calendario.periodoEfetivo(turma, cal);
+  const dias = await calendario.diasDaTurma(turma, per.inicio, per.fim, cal);
+  const versoes = await calendario.versoesDaGrade(turma.id);
+  const diasGrade = versoes.size ? [...new Set(calendario.versaoDaGrade(versoes, calendario.hojeIso()).filter((g) => g.disciplina_id === disciplinaId).map((g) => g.dia_semana))].sort() : null;
+  const ch = await calendario.cargaHoraria(turma, { disciplinas: [disciplinaId] });
+  const l = ch.linhas.find((x) => x.disciplina_id === disciplinaId) || { dadas: 0, previstas: 0, meta: null, situacao: 'sem_meta' };
+  const f = await calendario.fasesDaTurma(turma, cal);
+  return {
+    semCalendario: false, calendario: { id: cal.id, descricao: cal.descricao }, periodo: per, bloquearNaoLetivo: cfg.bloquear_nao_letivo,
+    naoLetivos: dias.filter((d) => !d.letivo).map((d) => ({ data: d.data, legenda: d.legenda })),
+    diasGrade, fases: (f.fasesTurma.length ? f.fasesTurma : f.fasesCalendario),
+    ch: { dadas: l.dadas, previstas: l.previstas, meta: l.meta, situacao: l.situacao },
+  };
+}
 
 export async function abrir(ctx, turmaId, disciplinaId) {
   const c = await contexto(ctx, turmaId, disciplinaId);
-  return { turma: turmaPublica(c.turma), disciplina: c.disc, podeLancar: c.podeLancar, diasAula: (c.matriz.dias_semana || []).map(Number), alunos: await alunosDaTurma(c.turma) };
+  return { turma: turmaPublica(c.turma), disciplina: c.disc, podeLancar: c.podeLancar, diasAula: (c.matriz.dias_semana || []).map(Number), alunos: await alunosDaTurma(c.turma), calendario: await infoCalendario(c.turma, c.disc.id) };
 }
 
 export async function dia(ctx, turmaId, disciplinaId, dataIso) {
   const c = await contexto(ctx, turmaId, disciplinaId);
   const registro = await db('diario_aulas').where({ turma_id: c.turma.id, disciplina_id: c.disc.id, data: data(dataIso, c.turma.ano) }).first();
   const faltas = registro ? (await db('diario_frequencia').where({ aula_id: registro.id, status: 'F' }).pluck('aluno_id')) : [];
-  return { registro: registro ? { aulas: registro.aulas, bimestre: registro.bimestre, conteudo: registro.conteudo } : null, faltas };
+  // regra 4 e 9: bimestre automático e situação do dia no calendário
+  const av = await calendario.avaliarLancamento(c.turma, c.disc.id, dataIso);
+  return { registro: registro ? { aulas: registro.aulas, bimestre: registro.bimestre, conteudo: registro.conteudo } : null, faltas, calendario: av };
 }
 
 export async function salvarDia(ctx, turmaId, disciplinaId, b) {
   const c = await contexto(ctx, turmaId, disciplinaId, { lancar: true });
   const d = data(b.data, c.turma.ano);
+  // regra 9: dia não letivo bloqueia (ou só avisa, pela configuração); o bimestre vem do calendário (regra 4)
+  const av = await calendario.avaliarLancamento(c.turma, c.disc.id, d);
+  if (av.bloqueio) throw new HttpError(400, av.bloqueio);
+  const bimestre = av.bimestre;
   const aulas = Number(b.aulas ?? 1);
   if (!Number.isInteger(aulas) || aulas < 1 || aulas > 10) throw new HttpError(400, 'Nº de aulas inválido (1 a 10).');
   const alunos = (await alunosDaTurma(c.turma)).map((a) => a.id);
   const faltas = new Set((Array.isArray(b.faltas) ? b.faltas : []).map(Number));
   for (const f of faltas) if (!alunos.includes(f)) throw new HttpError(400, 'Aluno que não pertence à turma na lista de faltas.');
   await db.transaction(async (trx) => {
-    const [reg] = await trx('diario_aulas').insert({ turma_id: c.turma.id, disciplina_id: c.disc.id, data: d, bimestre: bim(b.bimestre), aulas, conteudo: String(b.conteudo || '').trim().slice(0, 2000) || null, registrado_por: c.uid })
-      .onConflict(['turma_id', 'disciplina_id', 'data']).merge({ bimestre: bim(b.bimestre), aulas, conteudo: String(b.conteudo || '').trim().slice(0, 2000) || null, registrado_por: c.uid, updated_at: trx.fn.now() }).returning('id');
+    const [reg] = await trx('diario_aulas').insert({ turma_id: c.turma.id, disciplina_id: c.disc.id, data: d, bimestre, aulas, conteudo: String(b.conteudo || '').trim().slice(0, 2000) || null, registrado_por: c.uid })
+      .onConflict(['turma_id', 'disciplina_id', 'data']).merge({ bimestre, aulas, conteudo: String(b.conteudo || '').trim().slice(0, 2000) || null, registrado_por: c.uid, updated_at: trx.fn.now() }).returning('id');
     await trx('diario_frequencia').where({ aula_id: reg.id }).del();
     if (alunos.length) await trx('diario_frequencia').insert(alunos.map((id) => ({ aula_id: reg.id, aluno_id: id, status: faltas.has(id) ? 'F' : 'P' })));
   });
-  return { ok: true, faltas: faltas.size, presentes: alunos.length - faltas.size };
+  return { ok: true, faltas: faltas.size, presentes: alunos.length - faltas.size, bimestre, avisos: av.avisos };
 }
 
 /** Exclui a chamada de um dia (lançada por engano): apaga o registro da aula e as presenças/faltas dele. */
@@ -109,26 +127,14 @@ export async function excluirDia(ctx, turmaId, disciplinaId, dataIso) {
   return { ok: true };
 }
 
+// Notas parciais pelo esquema da disciplina (uma por avaliação); a M. Geral é calculada (notasService), não gravada.
+// Corpo: { bimestre, notas: [{ aluno_id, valores: { <avaliacao_id>: valor | '' } }] } — só as notas alteradas.
 export async function salvarNotas(ctx, turmaId, disciplinaId, b) {
   const c = await contexto(ctx, turmaId, disciplinaId, { lancar: true });
   const bimestre = bim(b.bimestre);
   const lista = await alunosDaTurma(c.turma);
-  const alunos = lista.map((a) => a.id);
-  const nomes = new Map(lista.map((a) => [a.id, a.nome_completo]));
-  const linhas = (Array.isArray(b.notas) ? b.notas : []).map((n) => {
-    const aluno_id = Number(n.aluno_id);
-    if (!alunos.includes(aluno_id)) throw new HttpError(400, 'Aluno que não pertence à turma.');
-    const de = nomes.get(aluno_id);
-    return { aluno_id, pm: nota(n.pm, `P.M. de ${de}`), pb: nota(n.pb, `P.B. de ${de}`), sim: nota(n.sim, `Simulado de ${de}`) };
-  });
-  await db.transaction(async (trx) => {
-    for (const l of linhas) {
-      const chave = { turma_id: c.turma.id, disciplina_id: c.disc.id, bimestre, aluno_id: l.aluno_id };
-      if (l.pm === null && l.pb === null && l.sim === null) { await trx('diario_notas').where(chave).del(); continue; }
-      await trx('diario_notas').insert({ ...chave, pm: l.pm, pb: l.pb, sim: l.sim, lancado_por: c.uid }).onConflict(['turma_id', 'disciplina_id', 'bimestre', 'aluno_id']).merge({ pm: l.pm, pb: l.pb, sim: l.sim, lancado_por: c.uid, updated_at: trx.fn.now() });
-    }
-  });
-  return { ok: true };
+  const r = await notasSvc.gravarParciais(c.turma, c.disc.id, bimestre, b.notas, { alunosValidos: lista.map((a) => a.id), nomes: new Map(lista.map((a) => [a.id, a.nome_completo])), usuarioId: c.uid });
+  return { ok: true, ...r };
 }
 
 // Visão do diário (como o modelo de papel): alunos × dias, faltas, P.M., P.B., Simulado e média geral.
@@ -142,8 +148,7 @@ export async function resumo(ctx, turmaId, disciplinaId, bimestre) {
   const aulas = await db('diario_aulas').where({ turma_id: c.turma.id, disciplina_id: c.disc.id, bimestre: b }).orderBy('data');
   const freq = aulas.length ? await db('diario_frequencia').whereIn('aula_id', aulas.map((a) => a.id)) : [];
   const porAula = Object.fromEntries(aulas.map((a) => [a.id, a]));
-  const notas = await db('diario_notas').where({ turma_id: c.turma.id, disciplina_id: c.disc.id, bimestre: b });
-  const mapaNotas = Object.fromEntries(notas.map((n) => [n.aluno_id, n]));
+  const nt = await notasSvc.notasBimestre(c.turma, c.disc.id, b);
   const dias = aulas.map((a) => ({ data: String(a.data instanceof Date ? a.data.toISOString() : a.data).slice(0, 10), aulas: a.aulas, conteudo: a.conteudo }));
   const linhas = alunos.map((a) => {
     const presenca = {};
@@ -153,11 +158,14 @@ export async function resumo(ctx, turmaId, disciplinaId, bimestre) {
       presenca[String(au.data instanceof Date ? au.data.toISOString() : au.data).slice(0, 10)] = f.status;
       if (f.status === 'F') faltas += au.aulas;
     }
-    const n = mapaNotas[a.id] || {};
-    const num = (v) => (v === null || v === undefined ? null : Number(v));
-    return { aluno_id: a.id, nome: a.nome_completo, presenca, faltas, pm: num(n.pm), pb: num(n.pb), sim: num(n.sim), media: media(num(n.pm), num(n.pb), num(n.sim)) };
+    const n = nt.porAluno.get(a.id) || {};
+    return { aluno_id: a.id, nome: a.nome_completo, presenca, faltas, notas: n.valores || {}, media: n.media ?? null, bruta: n.bruta ?? null, dispensado: !!n.dispensado };
   });
-  return { turma: turmaPublica(c.turma), disciplina: c.disc, bimestre: b, podeLancar: c.podeLancar, dias, linhas };
+  return {
+    turma: turmaPublica(c.turma), disciplina: c.disc, bimestre: b, podeLancar: c.podeLancar, dias, linhas,
+    avaliacoes: notasSvc.avaliacoesPublicas(nt.avaliacoes), esquema: { id: nt.esquema.id, descricao: nt.esquema.descricao, formula: nt.esquema.formula, regra: notasSvc.REGRA_SIMULADO[nt.esquema.regra_simulado] || '' },
+    media: Number(nt.formula.media), notaDispensa: Number(nt.formula.nota_dispensa), mediaClasse: nt.mediaClasse,
+  };
 }
 
 /* ---------- relatório: diário de classe mensal ---------- */
@@ -179,10 +187,8 @@ export async function dadosMensais(ctx, turmaId, disciplinaId, ano, mes) {
   const cont = {};
   for (const x of aulas) cont[x.bimestre] = (cont[x.bimestre] || 0) + 1;
   const doMes = Object.entries(cont).sort((p, q) => q[1] - p[1])[0]?.[0];
-  const bimestre = Number(doMes) || (m <= 4 ? 1 : m <= 7 ? 2 : m <= 9 ? 3 : 4);
-  const notas = await db('diario_notas').where({ turma_id: c.turma.id, disciplina_id: c.disc.id, bimestre });
-  const porAluno = Object.fromEntries(notas.map((n) => [n.aluno_id, n]));
-  const num = (v) => (v === null || v === undefined ? null : Number(v));
+  const bimestre = Number(doMes) || (await calendario.bimestreDaData(c.turma, ini)).numero;
+  const nt = await notasSvc.notasBimestre(c.turma, c.disc.id, bimestre);
   const porId = Object.fromEntries(aulas.map((x) => [x.id, x]));
   const linhas = alunos.map((al) => {
     const marcas = {};
@@ -192,13 +198,14 @@ export async function dadosMensais(ctx, turmaId, disciplinaId, ano, mes) {
       marcas[au.dia] = f.status;
       if (f.status === 'F') faltas += au.aulas;
     }
-    const n = porAluno[al.id] || {};
-    return { nome: al.nome_completo, marcas, faltas, pm: num(n.pm), pb: num(n.pb), sim: num(n.sim), media: media(num(n.pm), num(n.pb), num(n.sim)) };
+    const n = nt.porAluno.get(al.id) || {};
+    return { nome: al.nome_completo, marcas, faltas, notas: n.valores || {}, media: n.media ?? null };
   });
   const professores = await db('usuarios as u').join('usuario_disciplinas as ud', 'ud.usuario_id', 'u.id')
     .where({ 'ud.disciplina_id': c.disc.id, 'u.professor': true, 'u.situacao': 'Ativo' }).orderBy('u.nome_completo').pluck('u.nome_completo');
   return {
     turma: turmaPublica(c.turma), disciplina: c.disc, ano: a, mes: m, diasNoMes: dias, bimestre, professores,
+    avaliacoes: notasSvc.avaliacoesPublicas(nt.avaliacoes), media: Number(nt.formula.media), formulaMedia: [nt.esquema.formula, notasSvc.REGRA_SIMULADO[nt.esquema.regra_simulado]].filter(Boolean).join('; '),
     aulas: aulas.map((x) => ({ dia: x.dia, data: iso(x.data), aulas: x.aulas, conteudo: x.conteudo })),
     linhas,
   };

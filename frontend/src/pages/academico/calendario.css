@@ -1,0 +1,53 @@
+/* Calendário escolar, horário de aulas, grade da turma e carga horária */
+.cal-paleta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.cal-leg { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; cursor: pointer; font: inherit; font-size: 13px; }
+.cal-leg[aria-pressed="true"] { outline: 2px solid var(--primary); outline-offset: 1px; font-weight: 700; }
+.cal-leg i { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #c9cfdf; flex: none; }
+.cal-leg small { color: var(--muted); }
+.cal-meses { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.cal-mes { border: 1px solid var(--border); border-radius: 10px; padding: 8px; background: #fff; break-inside: avoid; }
+.cal-mes h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .4px; color: var(--primary); display: flex; justify-content: space-between; }
+.cal-mes h3 small { color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; }
+.cal-grade { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-grade .sem { font-size: 10.5px; text-align: center; color: var(--muted); font-weight: 700; }
+.cal-dia { position: relative; aspect-ratio: 1; min-height: 28px; border: 1px solid #e3e7f1; border-radius: 5px; font: inherit; font-size: 12px; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; color: #1c2447; }
+.cal-dia small { font-size: 8.5px; color: #5d6685; margin-top: 2px; }
+.cal-dia.nl { color: #8a90a6; }
+.cal-dia.pend { box-shadow: inset 0 0 0 2px #f5c800; }
+.cal-dia.hoje { font-weight: 800; text-decoration: underline; }
+.cal-dia:disabled { cursor: default; }
+.cal-dia.vazio { border: 0; background: transparent; cursor: default; }
+.cal-dia:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.cal-resumo { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 6px 0 12px; }
+.cal-tab { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cal-tab th, .cal-tab td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: middle; }
+.cal-tab th { font-size: 12px; color: var(--muted); font-weight: 700; }
+.cal-tab .input { min-height: 36px; }
+.cal-tab td.ch-n, .cal-tab th.ch-n { text-align: right; }
+.grade-dias { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.ch-sit { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.ch-sit.deficit { background: #fde2df; color: #9b1c14; }
+.ch-sit.excesso { background: #fdf0d2; color: #8a5a00; }
+.ch-sit.ok { background: #dcf3e6; color: #187a44; }
+.ch-sit.sem_meta { background: #eef1f7; color: #5d6685; }
+.prev-dia { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.prev-dia.nl { color: #8a90a6; }
+.prev-dia .aulas { display: flex; flex-wrap: wrap; gap: 4px; }
+.prev-dia .aulas span { background: #eef1f7; border-radius: 6px; padding: 2px 6px; font-size: 12px; }
+/* diário: faixa de dias do mês */
+.dia-faixa { display: flex; gap: 4px; overflow-x: auto; padding: 4px 0 8px; margin-bottom: 6px; }
+.dia-faixa button { flex: none; width: 40px; min-height: 44px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font: inherit; font-size: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+.dia-faixa button small { font-size: 9.5px; color: var(--muted); }
+.dia-faixa button.grade { border-color: #8fa0d8; }
+.dia-faixa button.nl { background: #eceef3; color: #9aa0b3; }
+.dia-faixa button.lanc::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #187a44; margin-top: 2px; }
+.dia-faixa button[aria-current="date"] { background: var(--primary); color: #fff; border-color: var(--primary); }
+.dia-faixa button[aria-current="date"] small { color: #dfe4f5; }
+.dia-faixa button:disabled { cursor: not-allowed; }
+@media print {
+  .cal-noprint, .cal-paleta, .tabs { display: none !important; }
+  .cal-meses { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .cal-dia { min-height: 18px; font-size: 9px; }
+  .cal-dia small { display: none; }
+  .card { border: 0; padding: 0; }
+}

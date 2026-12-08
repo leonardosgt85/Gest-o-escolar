@@ -6,7 +6,7 @@ import { Alert, Crumbs, useFlash } from '../../components/ui';
 import { baixar, brl } from '../../lib/matriculas';
 import { fmtData } from '../../lib/utils';
 
-interface Linha { disciplina: string; pm: number | null; pb: number | null; sim: number | null; media: number | null; faltas: number }
+interface Linha { disciplina: string; avaliacoes: { nome: string; valor: number | null }[]; media: number | null; faltas: number }
 interface Item { id: number; descricao: string; tamanho: string | null; quantidade: number; valor_total: number; pago: number; saldo: number; status: string; por_bimestre: boolean; etapas: { bimestre: number; aplica: boolean; entregue: boolean; data_entrega: string | null; liberada_pelo_pagamento: boolean; esperado: number }[]; pagamentos: { id: number; data: string; valor: number; forma: string; parcelas: number }[] }
 interface DocAss { id: number; matricula_id: number; chave: string; rotulo: string; arquivo: string; versao: string; quando: string | null }
 interface Dados {
@@ -17,7 +17,7 @@ interface Dados {
   assinados: DocAss[];
   responsaveis: { nome: string; papel: string; fone: string | null; email: string | null }[];
   documentos: { chave: string; rotulo: string; ok: boolean; arquivo: { id: number; matricula_id: number; nome: string } | null }[];
-  notas: { bimestres: { bimestre: number; linhas: Linha[]; mediaGeral: number | null }[]; bimestreAtual: number } | null;
+  notas: { media: number; bimestres: { bimestre: number; linhas: Linha[]; mediaGeral: number | null }[]; bimestreAtual: number } | null;
   frequencia: { disciplinas: { disciplina: string; dadas: number; faltas: number }[]; dadas: number; faltas: number; presenca: number | null } | null;
   material: { itens: Item[]; resumo: { total: number; pago: number; saldo: number } } | null;
   pendencias: { tipo: string; texto: string; bloco: string }[];
@@ -243,11 +243,11 @@ export default function AlunoRelatorio() {
                 <>
                   <div className="ar-pills">{d.notas.bimestres.map((x) => <button key={x.bimestre} type="button" aria-pressed={bim === x.bimestre} className={bim === x.bimestre ? 'on' : ''} onClick={() => setBim(x.bimestre)}>{x.bimestre}º bimestre</button>)}</div>
                   {b && b.linhas.length ? (
-                    <div className="ar-tabela"><table><thead><tr><th>Disciplina</th><th>P.M.</th><th>P.B.</th><th>Simulado</th><th>Média</th><th>Faltas</th></tr></thead><tbody>
-                      {b.linhas.map((l) => <tr key={l.disciplina}><td><b>{l.disciplina}</b></td><td>{nota(l.pm)}</td><td>{nota(l.pb)}</td><td>{nota(l.sim)}</td><td><Chip k={l.media !== null && l.media < 6 ? 'bad' : 'ok'}>{nota(l.media)}</Chip></td><td>{l.faltas}</td></tr>)}
+                    <div className="ar-tabela"><table><thead><tr><th>Disciplina</th><th>Avaliações</th><th>Média</th><th>Faltas</th></tr></thead><tbody>
+                      {b.linhas.map((l) => <tr key={l.disciplina}><td><b>{l.disciplina}</b></td><td>{l.avaliacoes.filter((a) => a.valor !== null).map((a) => `${a.nome} ${nota(a.valor)}`).join(' · ') || '—'}</td><td><Chip k={l.media !== null && l.media < (d.notas?.media ?? 6) ? 'bad' : 'ok'}>{nota(l.media)}</Chip></td><td>{l.faltas}</td></tr>)}
                     </tbody></table></div>
                   ) : <p className="muted">Nenhuma nota lançada neste bimestre.</p>}
-                  <p className="muted" style={{ fontSize: 13 }}>Média = média simples de P.M., P.B. e Simulado lançados. O boletim em PDF traz todos os bimestres.</p>
+                  <p className="muted" style={{ fontSize: 13 }}>Média = M. Geral do bimestre pelo esquema de notas da disciplina, arredondada como no SAE. O boletim em PDF traz todos os bimestres.</p>
                 </>
               )}
             </Bloco>

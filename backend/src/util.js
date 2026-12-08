@@ -1,7 +1,9 @@
 export class HttpError extends Error {
-  constructor(status, message) {
+  /** extra: campos a mais na resposta (ex.: { confirmar: true } para aviso que o usuário pode aceitar) */
+  constructor(status, message, extra) {
     super(message);
     this.status = status;
+    this.extra = extra;
   }
 }
 

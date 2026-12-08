@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import { can } from '../middleware/auth.js';
-import { wrap } from '../util.js';
+import { HttpError, wrap } from '../util.js';
 import * as svc from '../services/documentosAlunoService.js';
 import * as diario from '../services/diarioService.js';
 import { gerarPdf } from '../services/diarioPdf.js';
 import * as relAluno from '../services/alunoRelatorioService.js';
 import { gerar as gerarPdfAluno } from '../services/alunoPdf.js';
 import { db } from '../db.js';
+import * as calendario from '../services/calendarioService.js';
+import { gerarPdf as gerarPdfCH } from '../services/cargaHorariaPdf.js';
 import { compararSerie } from '../services/series.js';
 import { likeSeguro, semAcento, semAcentoSql } from '../util.js';
 
@@ -90,6 +92,41 @@ router.get('/diario-mensal', can('academico.diario', 1), wrap(async (req, res) =
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="${nome}"`);
   res.send(pdf);
+}));
+
+// Carga horária (meta × previstas × dadas): quem tem o diário em Consulta vê tudo; o professor só as disciplinas dele.
+async function dadosCargaHoraria(req) {
+  const adm = req.user.nivel === 'Administrador';
+  const nivelDiario = req.ctx.permissoes['academico.diario'] ?? 0;
+  const soProf = !adm && nivelDiario < 1;
+  if (soProf && !req.ctx.usuario.professor) throw new HttpError(403, 'Você não tem acesso a este relatório.');
+  const ano = Number(req.query.ano) || new Date().getFullYear();
+  const bimestre = req.query.bimestre ? Number(req.query.bimestre) : null;
+  if (bimestre !== null && !(Number.isInteger(bimestre) && bimestre >= 1 && bimestre <= 5)) throw new HttpError(400, 'Bimestre inválido.');
+  const q = db('turmas').where({ ano });
+  if (req.query.turma) q.where({ id: Number(req.query.turma) });
+  else q.where({ ativo: true });
+  if (req.query.serie) q.whereRaw('lower(serie) = lower(?)', [String(req.query.serie)]);
+  const turmas = (await q).sort((a, b) => compararSerie(a.serie, b.serie) || String(a.nome).localeCompare(String(b.nome), 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR'));
+  // filtro por professor: as disciplinas dele (professor sem permissão do diário só vê as próprias)
+  const profId = soProf ? req.user.id : (req.query.professor ? Number(req.query.professor) : null);
+  const discs = profId ? await db('usuario_disciplinas').where({ usuario_id: profId }).pluck('disciplina_id') : null;
+  const out = [];
+  for (const t of turmas) {
+    const r = await calendario.cargaHoraria(t, { bimestre, disciplinas: discs });
+    if (discs && !r.linhas.length) continue;
+    out.push(r);
+  }
+  const professores = soProf ? [] : await db('usuarios').where({ professor: true }).orderBy('nome_completo').select('id', 'nome_completo');
+  return { ano, bimestre, tolerancia: (await calendario.config()).tolerancia_excesso, turmas: out, professores, soProf };
+}
+router.get('/carga-horaria', wrap(async (req, res) => res.json(await dadosCargaHoraria(req))));
+router.get('/carga-horaria/pdf', wrap(async (req, res) => {
+  const d = await dadosCargaHoraria(req);
+  const nome = `Carga-horaria-${d.ano}${d.bimestre ? `-${d.bimestre}bim` : ''}.pdf`;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${nome}"`);
+  res.send(await gerarPdfCH(d));
 }));
 
 export default router;
