@@ -77,7 +77,8 @@ export default function DiarioTurma() {
       const nl = new Set((i.calendario?.naoLetivos || []).map((d) => d.data));
       let d0 = max;
       if (i.calendario && !i.calendario.semCalendario && i.calendario.bloquearNaoLetivo) for (let k = 0; k < 40 && nl.has(d0) && d0 > ini; k++) d0 = somaDias(d0, -1);
-      setData((d) => (d > max || d < ini ? d0 : nl.has(d) && i.calendario?.bloquearNaoLetivo ? d0 : d));
+      // ao abrir um diário começa sempre em hoje (ou no último dia letivo até hoje); não herda a data do diário anterior
+      setData(d0);
       setBim(bimDaData(max, i.calendario?.fases));
     }).catch(flash.erro);
   }, [base]); // eslint-disable-line react-hooks/exhaustive-deps
