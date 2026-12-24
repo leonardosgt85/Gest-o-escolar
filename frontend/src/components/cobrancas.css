@@ -1,0 +1,15 @@
+.cob { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); padding: 14px 16px; margin-top: 14px; }
+.cob-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.cob-top h3 { margin: 0; font-size: 14px; }
+.cob-vazio p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.cob-lista { list-style: none; margin: 0; padding: 0; }
+.cob-lista li { display: grid; grid-template-columns: 44px 170px 120px 1fr; gap: 10px; align-items: center; min-height: 46px; padding: 6px 0; border-top: 1px solid #eef0f8; }
+.cob-lista .n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cob-lista .v small { display: block; color: var(--muted); font-size: 11.5px; }
+.cob-lista .chip { justify-self: start; }
+.cob-lista .acoes { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .cob-lista li { grid-template-columns: 40px 1fr auto; padding: 10px 0; }
+  .cob-lista .acoes { grid-column: 1 / -1; justify-content: flex-start; }
+  .cob-lista .acoes button { min-height: 40px; }
+}

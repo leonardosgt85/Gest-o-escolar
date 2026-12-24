@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import PizZip from 'pizzip';
 import { db } from '../db.js';
-import { HttpError, formatarCpf } from '../util.js';
+import { HttpError, emailValido, formatarCpf } from '../util.js';
 import { agruparPorPessoa, carregar, gerarArquivos, padrao, ROTULOS, telefone, dadosColegio } from './documentosService.js';
 import * as autentique from './autentique.js';
 import { precoDe, precosDoAno } from './precosService.js';
@@ -31,6 +31,11 @@ const agora = () => new Date();
 
 export async function evento(trx, matriculaId, tipo, titulo, detalhe, usuarioId) {
   await trx('matricula_eventos').insert({ matricula_id: matriculaId, tipo, titulo, detalhe: detalhe || null, usuario_id: usuarioId || null });
+}
+
+// Com cobranças emitidas, o contrato não pode mudar por baixo delas.
+async function exigeSemCobranca(id, acao) {
+  if (await db('cobranca_planos').where({ matricula_id: id }).whereNot({ status: 'cancelado' }).first()) throw new HttpError(409, `Há cobranças emitidas na Kedu. Cancele as cobranças antes de ${acao}.`);
 }
 
 async function obter(id, trx = db) {
@@ -110,6 +115,7 @@ export async function excluir(id, usuarioId) {
   const assin = await db('assinaturas').where({ matricula_id: id }).whereIn('status', ABERTOS);
   if (assin.some((a) => a.status === 'assinado')) throw new HttpError(409, 'Há documento já assinado nesta matrícula; ela não pode ser excluída.');
   if (assin.length) throw new HttpError(409, 'Os documentos já foram enviados para assinatura. Cancele o envio antes de excluir a matrícula.');
+  await exigeSemCobranca(id, 'excluir a matrícula');
   await db('matriculas').where({ id }).del(); // eventos, documentos e assinaturas saem em cascata
   console.log(`[matricula] ${id} (aluno ${m.aluno_id}, ${m.ano}, ${m.status}) excluída pelo usuário ${usuarioId}`);
 }
@@ -205,6 +211,7 @@ export async function estado(id) {
     checks: {
       assinado, enviado: vivas.length > 0, manual_anexado: manualAnexado, manual_conferido: !!m.conferido_em,
       docs_entregues: entregues, docs_total: DOCS_ALUNO.length, parcela: !!m.parcela1_confirmada_em, ficha: !!m.ficha_medica,
+      cobranca: !!(await db('cobranca_planos').where({ matricula_id: id }).whereNot({ status: 'cancelado' }).first()),
       pode_efetivar: !efetivada && assinado && entregues === DOCS_ALUNO.length && !!m.ficha_medica && !!m.parcela1_confirmada_em,
     },
     driver: autentique.modo(),
@@ -218,6 +225,23 @@ async function turmasDoAno(ano, trx = db) {
 const turnosDaSerie = (turmas, serie) => [...new Set(turmas.filter((t) => chaveTxt(t.serie) === chaveTxt(serie)).map((t) => t.turno))];
 const serieDasTurmas = (turmas, serie) => turmas.find((t) => chaveTxt(t.serie) === chaveTxt(serie))?.serie ?? null;
 const msgSemTurma = (serie, turno, ano) => `Não há turma ativa de ${serie}${turno ? ` no turno ${turno}` : ''} em ${ano}. Cadastre a turma em Estrutura da escola > Turmas e ano letivo.`;
+
+/* ---------- e-mail do responsável, sem sair da matrícula ---------- */
+export async function definirEmailResponsavel(id, chave, email, usuarioId) {
+  const m = await obter(id);
+  if (m.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
+  const novo = String(email || '').trim();
+  if (!emailValido(novo) || novo.length > 150) throw new HttpError(400, 'E-mail inválido. Use o formato nome@dominio.com.');
+  const { responsaveis } = await carregar(m.aluno_id);
+  const p = Object.hasOwn(responsaveis, String(chave)) ? responsaveis[chave] : null;
+  if (!p) throw new HttpError(404, 'Responsável não encontrado nesta matrícula.');
+  if (await db('assinaturas').where({ matricula_id: id }).whereNot({ provedor: 'manual' }).whereIn('status', ABERTOS).first()) throw new HttpError(409, 'Os documentos já foram enviados para assinatura. Cancele o envio antes de trocar o e-mail.');
+  if ((p.email || '').trim().toLowerCase() === novo.toLowerCase()) return;
+  await db.transaction(async (trx) => {
+    await trx('pessoas').where({ id: p.id }).update({ email: novo, updated_by: usuarioId, updated_at: agora() });
+    await evento(trx, id, 'email_responsavel', p.email ? 'E-mail do responsável alterado' : 'E-mail do responsável cadastrado', `${p.nome}: ${novo}`, usuarioId);
+  });
+}
 
 /* ---------- edição dos dados ---------- */
 export async function atualizar(id, body, usuarioId) {
@@ -583,6 +607,7 @@ export async function cancelarEnvio(id, usuarioId) {
   if (m.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
   const linhas = await db('assinaturas').where({ matricula_id: id }).whereNot({ provedor: 'manual' }).whereIn('status', ABERTOS);
   if (!linhas.length) throw new HttpError(409, 'Não há envio ativo para cancelar.');
+  await exigeSemCobranca(id, 'cancelar a assinatura');
   const falhas = [];
   for (const l of linhas) {
     try { if (l.documento_externo_id) await autentique.excluirDocumento(l.documento_externo_id); } catch (e) { falhas.push(e.message); }
@@ -654,6 +679,7 @@ export async function conferirManual(id, ok, usuarioId) {
 /* ---------- efetivação ---------- */
 export async function confirmarParcela(id, ok, usuarioId) {
   const m = await obter(id);
+  if (await db('cobranca_planos').where({ matricula_id: id }).whereNot({ status: 'cancelado' }).first()) throw new HttpError(409, 'Esta matrícula tem cobranças na Kedu: o pagamento é confirmado por elas. Se a família pagou na escola, use "Recebido na escola" na parcela.');
   if (m.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
   await db.transaction(async (trx) => {
     await trx('matriculas').where({ id }).update({ parcela1_confirmada_em: ok ? agora() : null, parcela1_confirmada_por: ok ? usuarioId : null, updated_at: agora() });

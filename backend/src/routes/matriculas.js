@@ -5,6 +5,7 @@ import * as massa from '../services/rematriculaMassaService.js';
 import { db } from '../db.js';
 import { HttpError, wrap } from '../util.js';
 import * as svc from '../services/matriculasService.js';
+import cobrancasRoutes from './cobrancas.js';
 import { modo } from '../services/autentique.js';
 
 const router = Router();
@@ -58,6 +59,9 @@ router.post('/:id/avancar', gravar, wrap(async (req, res) => { await svc.avancar
 router.post('/:id/reabrir', gravar, wrap(async (req, res) => { await svc.reabrir(id(req), req.user.id); res.json(await svc.estado(id(req))); }));
 router.post('/:id/parcela', gravar, wrap(async (req, res) => { await svc.confirmarParcela(id(req), req.body.confirmada !== false, req.user.id); res.json(await svc.estado(id(req))); }));
 router.post('/:id/efetivar', gravar, wrap(async (req, res) => { await svc.efetivar(id(req), req.user.id); res.json(await svc.estado(id(req))); }));
+
+router.put('/:id/responsavel/email', gravar, can('academico.pessoas', 2), wrap(async (req, res) => { await svc.definirEmailResponsavel(id(req), req.body.chave, req.body.email, req.user.id); res.json(await svc.estado(id(req))); }));
+router.use('/:id/cobrancas', cobrancasRoutes);
 
 // ----- documentos -----
 router.get('/:id/documentos.zip', ler, wrap(async (req, res) => {

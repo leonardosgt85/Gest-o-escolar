@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import Cobrancas from '../../components/Cobrancas';
 import Icon from '../../components/Icon';
 import { Crumbs } from '../../components/ui';
 import { TIPOS, brl, quando, situacao, valorFinal, type Estado } from '../../lib/matriculas';
@@ -54,6 +55,7 @@ export default function MatriculaTimeline({ e, onContinuar }: { e: Estado; onCon
             ))}
             {!e.eventos.length && <div style={{ color: 'var(--muted)' }}>Sem eventos registrados.</div>}
           </div>
+          {m.status === 'ativa' && <Cobrancas matriculaId={m.id} podeGerar={false} efetivada onMudou={() => undefined} />}
         </section>
         <aside className="tl-side">
           <div className="cap">Resumo</div>

@@ -64,7 +64,7 @@ frontend/
 - Login por e-mail + senha; sessão em cookie `httpOnly` (token guardado como SHA-256), expira por inatividade (40 min, `SESSION_MINUTES`).
 - **Acesso efetivo** = módulo habilitado ∩ (permissões do grupo + permissões extras do usuário, vale a mais permissiva). Nível **Administrador** tem tudo, mas continua limitado pelas habilitações.
 - Tipos de valor iguais ao SAE: *Não Acessa / Apenas Consulta / Manutenção*, *Não / Sim*, *Não adiciona / Apenas Adiciona / Adiciona e Altera*.
-- Grupo tem **horários de acesso** (Seg–Sex, Sáb, Dom; horário de Brasília; vazio = liberado) e usuário tem **data limite**. Usuários não são excluídos, só inativados.
+- Grupo tem **horários de acesso** (Seg–Sex, Sáb, Dom; horário de Cuiabá; vazio = liberado) e usuário tem **data limite**. Usuários não são excluídos, só inativados.
 - O backend valida tudo; o frontend só esconde o que o usuário não pode usar.
 
 ## Importar dados do SAE (JSON)

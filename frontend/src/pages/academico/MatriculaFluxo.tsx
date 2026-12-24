@@ -8,6 +8,7 @@ import { Alert, Crumbs, Modal, useFlash, useLimpaErro } from '../../components/u
 import {
   CANAIS, NOMES_DOC, ORIGENS, SERIES, STATUS_ASSINATURA, TURNOS, baixar, brl, enviarArquivo, enviarPdf, quando, valorFinal, type Estado,
 } from '../../lib/matriculas';
+import Cobrancas from '../../components/Cobrancas';
 import FichaMedicaForm from '../../components/FichaMedicaForm';
 import './matriculas.css';
 
@@ -31,6 +32,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   const [ocupado, setOcupado] = useState(false);
   const [f, setF] = useState({ serie: m.serie || '', desconto: String(m.desconto_percentual ?? 0), motivo: m.desconto_motivo || '' });
   const [envio, setEnvio] = useState<{ destino: string; erro: string; ok: string } | null>(null);
+  const [emailResp, setEmailResp] = useState<{ chave: string; nome: string; valor: string; atual: string; erro: string } | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [linkEnvio, setLinkEnvio] = useState<{ destino: string; erro: string; ok: string } | null>(null);
   const [fichaAberta, setFichaAberta] = useState(false);
@@ -133,6 +135,35 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
     </>
   );
 
+  const podeEmail = podeGravar && can('academico.pessoas', 2) && !travado && !efetivada;
+  const botaoEmail = (o: Estado['opcoes'][number]) => podeEmail && (
+    <button type="button" className={`btn btn-sm${o.email ? '' : ' btn-accent'}`} disabled={ocupado} aria-label={`${o.email ? 'Alterar' : 'Adicionar'} e-mail de ${o.nome}`}
+      onClick={() => setEmailResp({ chave: o.chave, nome: o.nome, valor: o.email || '', atual: o.email || '', erro: '' })}>{o.email ? 'Alterar e-mail' : 'Adicionar e-mail'}</button>
+  );
+  async function gravarEmail() {
+    if (!emailResp || ocupado) return;
+    flash.clear(); setOcupado(true);
+    try {
+      await flush(); // desconto digitado e ainda não gravado não se perde
+      setE(await api.put<Estado>(`${url}/responsavel/email`, { chave: emailResp.chave, email: emailResp.valor }));
+      setEmailResp(null); flash.ok('E-mail gravado no cadastro do responsável.');
+    } catch (er) { setEmailResp({ ...emailResp, erro: er instanceof Error ? er.message : 'Não foi possível gravar.' }); } finally { setOcupado(false); }
+  }
+  const modalEmail = emailResp && (
+    <Modal title={emailResp.atual ? 'Alterar e-mail' : 'Adicionar e-mail'} onClose={() => !ocupado && setEmailResp(null)}
+      footer={<><button className="btn" disabled={ocupado} onClick={() => setEmailResp(null)}>Cancelar</button><button className="btn btn-primary" form="form-email-resp" type="submit" disabled={ocupado || !emailResp.valor.trim()}>{ocupado ? 'Gravando…' : 'Confirmar'}</button></>}>
+      <form id="form-email-resp" noValidate onSubmit={(ev) => { ev.preventDefault(); void gravarEmail(); }}>
+        {emailResp.erro && <Alert>{emailResp.erro}</Alert>}
+        <div className="field">
+          <label htmlFor="c-email-resp">E-mail de {emailResp.nome}</label>
+          <input id="c-email-resp" className="input" type="email" autoFocus autoComplete="off" maxLength={150} placeholder="nome@dominio.com" value={emailResp.valor} onChange={(ev) => setEmailResp({ ...emailResp, valor: ev.target.value, erro: '' })} />
+          <div className="hint">É para ele que vai o link de assinatura. O e-mail fica gravado no cadastro do responsável.</div>
+        </div>
+      </form>
+    </Modal>
+  );
+  const avisoSemEmail = resp && !resp.email && <div className="banner-warn" style={{ marginTop: 10 }}><Icon name="info" size={16} /><span>{resp.nome} está sem e-mail. Sem ele não é possível enviar o link de assinatura por e-mail nem gerar as cobranças.</span></div>;
+
   const passo2 = (
     <>
       <div>
@@ -140,12 +171,16 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
         {e.opcoes.length === 0 && <div className="banner-warn"><Icon name="info" size={16} /><span>O aluno não tem responsável vinculado. Vincule pai, mãe ou responsável no <Link to={`/academico/alunos/${e.aluno.id}`}>cadastro do aluno</Link>.</span></div>}
         <div className="opt-grid">
           {e.opcoes.map((o) => (
-            <button key={o.chave} type="button" className={`opt${o.chaves.includes(m.responsavel_chave ?? '') ? ' on' : ''}`} disabled={travado || !podeGravar} onClick={() => void exec(() => salvar({ responsavel_chave: o.chave }))}>
+            <div key={o.chave} className="opt-linha">
+            <button type="button" className={`opt${o.chaves.includes(m.responsavel_chave ?? '') ? ' on' : ''}`} disabled={travado || !podeGravar} onClick={() => void exec(() => salvar({ responsavel_chave: o.chave }))}>
               <span className="radio" aria-hidden="true" />
               <span style={{ flex: 1, minWidth: 0 }}><b>{o.nome}</b><small>{o.rotulo} · {o.cpf ? `CPF ${o.cpf}` : 'sem CPF'} · {o.celular || 'sem celular'} · {o.email || 'sem e-mail'}</small></span>
             </button>
+            {botaoEmail(o)}
+            </div>
           ))}
         </div>
+        {avisoSemEmail}
       </div>
       <div>
         <div className="f-lbl">Condições do plano {m.ano}</div>
@@ -357,6 +392,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
           <div className="row-card" style={{ padding: '10px 12px', gap: 12 }}>
             <span className="mat-avatar" style={{ width: 34, height: 34, fontSize: 13, background: 'var(--tint)', color: 'var(--primary)' }} aria-hidden="true">{resp ? resp.nome[0] : '?'}</span>
             <span className="grow"><b>{resp?.nome || 'Defina o responsável no passo 2'}</b><br /><small style={{ color: 'var(--muted)' }}>{resp ? `${resp.email || 'sem e-mail'} · ${resp.celular || 'sem celular'}` : ''}</small></span>
+            {resp && botaoEmail(resp)}
           </div>
         </div>
         <div>
@@ -445,7 +481,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
     { t: 'Contrato e termos assinados', det: e.checks.assinado ? (m.assinatura_modo === 'manual' ? 'Assinatura manual conferida pela secretaria' : 'Assinados no Autentique') : 'Falta concluir a assinatura', ok: e.checks.assinado, acao: 'Ir para assinatura', fn: () => void irPara(4) },
     { t: 'Documentos do aluno entregues', det: `${e.checks.docs_entregues} de ${e.checks.docs_total} conferidos`, ok: e.checks.docs_entregues === e.checks.docs_total, acao: 'Conferir', fn: () => void irPara(3) },
     { t: 'Ficha médica preenchida', det: e.checks.ficha ? `Preenchida ${e.ficha_medica.dados?._por === 'familia' ? 'pela família' : 'na secretaria'}` : 'Falta preencher (secretaria ou família pelo link)', ok: e.checks.ficha, acao: 'Preencher', fn: () => setFichaAberta(true) },
-    { t: 'Primeira parcela paga', det: e.checks.parcela ? `Confirmada em ${quando(m.parcela1_confirmada_em)}` : 'Confirmação manual (o módulo financeiro ainda não existe)', ok: e.checks.parcela, acao: e.checks.parcela ? 'Desfazer' : 'Confirmar pagamento', fn: () => void exec(async () => setE(await api.post<Estado>(`${url}/parcela`, { confirmada: !e.checks.parcela }))) },
+    { t: 'Primeira parcela paga', det: e.checks.parcela ? `Confirmada em ${quando(m.parcela1_confirmada_em)}` : e.checks.cobranca ? 'Aguardando o pagamento: a confirmação chega sozinha' : 'Gere as cobranças ou confirme à mão', ok: e.checks.parcela, acao: e.checks.cobranca ? undefined : e.checks.parcela ? 'Desfazer' : 'Confirmar pagamento', fn: () => void exec(async () => setE(await api.post<Estado>(`${url}/parcela`, { confirmada: !e.checks.parcela }))) },
   ];
   const passo5 = (
     <div className="stack" style={{ gap: 8, maxWidth: 780 }}>
@@ -456,6 +492,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
           {l.acao && (!l.ok || l.t.startsWith('Primeira')) && <button className="btn btn-sm" disabled={ocupado || !podeGravar} onClick={l.fn}>{l.acao}</button>}
         </div>
       ))}
+      <Cobrancas matriculaId={m.id} podeGerar={e.checks.assinado && !e.checks.parcela} efetivada={efetivada} onMudou={() => void api.get<Estado>(url).then(setE).catch(() => undefined)} />
     </div>
   );
   const sucesso = (
@@ -477,6 +514,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   return (
     <>
       {modalEnvio}
+      {modalEmail}
       {modalLink}
       {modalCancelar}
       {modalFicha}

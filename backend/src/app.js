@@ -21,6 +21,8 @@ import itensRoutes from './routes/itens.js';
 import calendarioRoutes from './routes/calendario.js';
 import { assinaturaWebhookValida } from './services/autentique.js';
 import { processarWebhook } from './services/matriculasService.js';
+import { avisoValido } from './integracoes/kedu/index.js';
+import { processarAviso } from './services/cobrancasService.js';
 import { OPCOES } from './fields.js';
 
 export function createApp() {
@@ -38,6 +40,12 @@ export function createApp() {
     processarWebhook(payload).catch((e) => console.error('Webhook Autentique:', e.message));
   });
   app.use(express.json({ limit: '8mb' })); // fotos em data URL
+  // Aviso de pagamento da Kedu: só diz qual cobrança mudou; a situação é sempre consultada na API antes de confirmar.
+  app.post('/api/kedu/aviso', (req, res) => {
+    if (!avisoValido(req.get('authorization'))) return res.status(401).json({ error: 'Não autorizado.' });
+    res.json({ ok: true });
+    processarAviso(req.body).catch((e) => console.error('Aviso Kedu:', e.message));
+  });
   app.use(cookieParser());
   // limite por endereço de internet: folgado porque a escola inteira usa o mesmo
   app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, max: 15000, standardHeaders: true, legacyHeaders: false }));

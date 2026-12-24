@@ -93,6 +93,8 @@ table.data.clickable tbody tr:hover { background: var(--tint); }
 .opt .box { border-radius: 5px; color: #fff; }
 .opt.on .box { background: var(--primary); border-color: var(--primary); }
 .opt small { display: block; color: var(--muted); font-size: 12px; }
+.opt-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.opt-linha .opt { flex: 1 1 240px; width: auto; min-width: 0; }
 .opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; max-width: 780px; }
 .row-card { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid #dde2f3; border-radius: 8px; background: #fff; }
 .row-card .grow { flex: 1; min-width: 0; }

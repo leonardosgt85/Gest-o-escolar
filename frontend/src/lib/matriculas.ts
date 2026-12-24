@@ -95,7 +95,7 @@ export interface Estado {
   assinaturas: { id: number; chave: string; status: string; provedor: string; canal: string | null; link: string | null; enviado_em: string | null; visualizado_em: string | null; assinado_em: string | null; signatario_nome: string | null; signatario_contato: string | null }[];
   anexos: Record<string, { id: number; arquivo: string } | null>;
   eventos: { id: number; tipo: string; titulo: string; detalhe: string | null; ocorrido_em: string; usuario: string | null; documentos: { id: number; nome: string; versao: string }[] }[];
-  checks: { assinado: boolean; enviado: boolean; manual_anexado: boolean; manual_conferido: boolean; docs_entregues: number; docs_total: number; parcela: boolean; ficha: boolean; pode_efetivar: boolean };
+  checks: { assinado: boolean; enviado: boolean; manual_anexado: boolean; manual_conferido: boolean; docs_entregues: number; docs_total: number; parcela: boolean; cobranca: boolean; ficha: boolean; pode_efetivar: boolean };
   driver: 'autentique' | 'simulado';
 }
 
