@@ -24,6 +24,7 @@ import MatrizCurricular from './pages/gerencial/MatrizCurricular';
 import Diario from './pages/academico/Diario';
 import DiarioTurma from './pages/academico/DiarioTurma';
 import Ajuda from './pages/Ajuda';
+import Historias from './pages/Historias';
 import AlunoItens from './pages/academico/AlunoItens';
 import ItensCatalogo from './pages/gerencial/ItensCatalogo';
 import ProfessorEscolha from './pages/ProfessorEscolha';
@@ -72,6 +73,8 @@ export default function App() {
         <Route path="professor" element={<ProfessorEscolha />} />
         <Route path="ajuda" element={<Ajuda />} />
         <Route path="ajuda/:slug" element={<Ajuda />} />
+        <Route path="historias" element={<Historias />} />
+        <Route path="historias/:slug" element={<Historias />} />
         <Route path="academico/diario" element={<Exige perm="academico.diario"><Diario /></Exige>} />
         <Route path="academico/diario/:turmaId/:did" element={<Exige perm="academico.diario"><DiarioTurma /></Exige>} />
         <Route path="academico/relatorios" element={<Exige perm="academico.alunos" alt="academico.diario"><Relatorios /></Exige>} />

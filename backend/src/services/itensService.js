@@ -10,7 +10,7 @@ export const TIPOS = ['material', 'uniforme', 'outro'];
 const r2 = (n) => Math.round(Number(n) * 100) / 100;
 const txt = (v) => String(v ?? '').trim();
 const nv = (ctx, k) => (ctx.usuario.nivel === 'Administrador' ? 9 : ctx.permissoes[k] ?? 0);
-const hoje = () => new Date().toISOString().slice(0, 10);
+const hoje = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Cuiaba' }); // data da escola, não a do servidor (UTC)
 
 export function dinheiro(v, rot = 'Valor') {
   const s = String(v ?? '').trim();
@@ -138,9 +138,11 @@ export async function cancelar(ctx, id) {
   return { ok: true };
 }
 
-export async function registrarPagamento(ctx, id, b, trx = db) {
+export async function registrarPagamento(ctx, id, b, trx) {
+  // a trava do item (forUpdate) só vale dentro de transação: sem ela, dois envios juntos passariam do saldo
+  if (!trx) return db.transaction((t) => registrarPagamento(ctx, id, b, t));
   if (nv(ctx, 'academico.itens.pagamento') < 1) throw new HttpError(403, 'Apenas o financeiro pode lançar pagamentos.');
-  const item = await trx('aluno_itens').where({ id, cancelado: false }).first();
+  const item = await trx('aluno_itens').where({ id, cancelado: false }).forUpdate().first();
   if (!item) throw new HttpError(404, 'Item não encontrado.');
   const valor = dinheiro(b.valor, 'Valor do pagamento');
   if (!valor || valor <= 0) throw new HttpError(400, 'Informe o valor do pagamento.');
@@ -153,12 +155,9 @@ export async function registrarPagamento(ctx, id, b, trx = db) {
   if (b.forma === 'boleto' && obs.length < 5) throw new HttpError(400, 'Boleto é exceção: informe a justificativa na observação.');
   const pago = Number((await trx('aluno_item_pagamentos').where({ aluno_item_id: id }).sum('valor as s').first()).s || 0);
   if (pago + valor > Number(item.valor_total) + 0.005) throw new HttpError(409, `O pagamento ultrapassa o valor do item (saldo de R$ ${r2(Number(item.valor_total) - pago).toFixed(2).replace('.', ',')}).`);
-  const run = async (t) => {
-    const [p] = await t('aluno_item_pagamentos').insert({ aluno_item_id: id, data, valor, forma: b.forma, parcelas: b.forma === 'cartao_credito' ? parcelas : 1, observacao: obs || null, origem: 'manual', criado_por: ctx.usuario.id }).returning('id');
-    await evento(t, id, ctx, 'pagamento', { valor, forma: b.forma, data });
-    return { id: p.id ?? p };
-  };
-  return trx === db ? db.transaction(run) : run(trx);
+  const [p] = await trx('aluno_item_pagamentos').insert({ aluno_item_id: id, data, valor, forma: b.forma, parcelas: b.forma === 'cartao_credito' ? parcelas : 1, observacao: obs || null, origem: 'manual', criado_por: ctx.usuario.id }).returning('id');
+  await evento(trx, id, ctx, 'pagamento', { valor, forma: b.forma, data });
+  return { id: p.id ?? p };
 }
 
 export async function estornarPagamento(ctx, pagId) {

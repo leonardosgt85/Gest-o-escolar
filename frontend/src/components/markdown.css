@@ -1,0 +1,4 @@
+.md-img { display: block; margin-top: 10px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; }
+.md-img img { display: block; width: 100%; height: auto; }
+.md-img:hover { box-shadow: 0 4px 16px rgba(15, 28, 107, .16); }
+.ajuda-passos li > div { flex: 1; min-width: 0; }

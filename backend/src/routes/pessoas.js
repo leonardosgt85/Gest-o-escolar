@@ -12,7 +12,8 @@ function filtros(q, query) {
   for (const k of ['nome', 'cpf', 'email', 'codigo']) if (typeof query[k] === 'string') query[k] = query[k].trim();
   if (query.codigo) q.where('p.id', Number(query.codigo) || 0);
   if (query.nome) q.whereRaw(`${semAcentoSql('p.nome')} like ?`, [`%${likeSeguro(semAcento(query.nome))}%`]);
-  if (query.cpf) q.whereRaw("regexp_replace(coalesce(p.cpf,''), '\\D', '', 'g') like ?", [`%${soDigitos(query.cpf)}%`]);
+  if (query.cpf && !soDigitos(query.cpf)) q.whereRaw('false');
+  else if (query.cpf) q.whereRaw("regexp_replace(coalesce(p.cpf,''), '\\D', '', 'g') like ?", [`%${soDigitos(query.cpf)}%`]);
   if (query.email) q.whereRaw('lower(p.email) like ?', [`%${likeSeguro(String(query.email).toLowerCase())}%`]);
 }
 

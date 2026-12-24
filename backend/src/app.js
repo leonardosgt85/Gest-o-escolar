@@ -39,7 +39,8 @@ export function createApp() {
   });
   app.use(express.json({ limit: '8mb' })); // fotos em data URL
   app.use(cookieParser());
-  app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, max: 1500, standardHeaders: true, legacyHeaders: false }));
+  // limite por endereço de internet: folgado porque a escola inteira usa o mesmo
+  app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, max: 15000, standardHeaders: true, legacyHeaders: false }));
 
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.use('/api/auth', authRoutes);
@@ -64,6 +65,11 @@ export function createApp() {
   app.use((err, req, res, next) => {
     if (err.status) return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Arquivo muito grande (limite 8MB).' });
+    // valor que o banco não aceita (número grande demais, data inválida, letra no lugar de número): erro do pedido, não do servidor
+    if (['22P02', '22003', '22007', '22008'].includes(err.code)) {
+      console.warn(`${req.method} ${req.path}: ${err.code} valor inválido`);
+      return res.status(400).json({ error: 'Valor inválido em um dos campos ou filtros.' });
+    }
     console.error(err);
     res.status(500).json({ error: 'Erro interno do servidor.' });
   });

@@ -5,7 +5,7 @@ import { useAuth } from '../../auth';
 import PessoaCombo from '../../components/PessoaCombo';
 import type { PessoaResumo } from '../../components/PessoaModals';
 import GerarDocumentos from '../../components/GerarDocumentos';
-import { Crumbs, Alert, DataTable, FormSections, Modal, Pagination, Tabs, useFlash, type FieldDef, type Section, useLimpaErro } from '../../components/ui';
+import { useAvisoSaida, useSujo, Crumbs, Alert, DataTable, FormSections, Modal, Pagination, Tabs, useFlash, type FieldDef, type Section, useLimpaErro } from '../../components/ui';
 import { fmtDataHora, idade, lerArquivoComoDataUrl } from '../../lib/utils';
 import type { AlunoLinha } from './Alunos';
 
@@ -149,6 +149,8 @@ export default function AlunoForm() {
   const readOnly = novo ? !can('academico.alunos.inclusao', 1) : !can('academico.alunos.inclusao', 2);
   const [aba, setAba] = useState(0);
   const [form, setForm] = useState<Form>({ nacionalidade: 'Brasileira', liberado_novas_matriculas: 'Sim', processo_seletivo: {} });
+  const { sujo, marcarSalvo } = useSujo(form);
+  const aviso = useAvisoSaida(sujo && !readOnly);
   const [salvando, setSalvando] = useState(false);
   const [naoAchou, setNaoAchou] = useState(false);
   const [irmao, setIrmao] = useState(false);
@@ -159,7 +161,7 @@ export default function AlunoForm() {
 
   useEffect(() => {
     if (novo) return;
-    api.get(`/alunos/${id}`).then((a) => setForm({ ...a, processo_seletivo: a.processo_seletivo || {} })).catch((e) => { if ((e as { status?: number })?.status === 404) setNaoAchou(true); else flash.erro(e); });
+    api.get(`/alunos/${id}`).then((a) => { const f = { ...a, processo_seletivo: a.processo_seletivo || {} }; setForm(f); marcarSalvo(f); }).catch((e) => { if ((e as { status?: number })?.status === 404) setNaoAchou(true); else flash.erro(e); });
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function gravar() {
@@ -170,11 +172,14 @@ export default function AlunoForm() {
       for (const k of ['pai', 'mae', 'resp_pedagogico', 'criado_por', 'alterado_por']) delete corpo[k];
       if (novo) {
         const r = await api.post<{ id: number }>('/alunos', corpo);
+        marcarSalvo(form);
         nav(`/academico/alunos/${r.id}`, { replace: true });
       } else {
         await api.put(`/alunos/${id}`, corpo);
         const a = await api.get(`/alunos/${id}`);
-        setForm({ ...a, processo_seletivo: a.processo_seletivo || {} });
+        const f = { ...a, processo_seletivo: a.processo_seletivo || {} };
+        setForm(f);
+        marcarSalvo(f);
       }
       flash.ok('Aluno gravado com sucesso.');
       window.scrollTo({ top: 0 });
@@ -223,6 +228,8 @@ export default function AlunoForm() {
         </div>
       </div>
       {flash.msg && <Alert kind={flash.msg.kind} onClose={flash.clear}>{flash.msg.text}</Alert>}
+
+      {aviso.dialog}
 
       <div className="card">
         <Tabs tabs={ABAS} active={aba} onChange={setAba} />
@@ -289,7 +296,7 @@ export default function AlunoForm() {
       </div>
 
       <div className="footer-bar">
-        <button className="btn" onClick={() => nav('/academico/alunos')}>Voltar</button>
+        <button className="btn" onClick={() => void aviso.sair(() => nav('/academico/alunos'))}>Voltar</button>
         {!readOnly && <button className="btn btn-primary" disabled={salvando} onClick={gravar}>{salvando ? 'Gravando…' : 'Gravar'}</button>}
         {!novo && <GerarDocumentos alunoId={Number(id)} onOk={(m) => { flash.ok(m); window.scrollTo({ top: 0 }); }} onErro={(e) => { flash.erro(e); window.scrollTo({ top: 0 }); }} />}
         {!readOnly && can('academico.alunos.importar_irmao', 1) && <button className="linklike" onClick={() => setIrmao(true)}>Importar dados do Irmão</button>}
@@ -300,7 +307,7 @@ export default function AlunoForm() {
             {form.updated_at && form.updated_at !== form.created_at ? ` / Alterado em ${fmtDataHora(form.updated_at)}${form.alterado_por ? ` por ${form.alterado_por}` : ''}` : ''}
           </span>
         )}
-        <button className="btn footer-extra" disabled={!id} title={id ? 'Histórico de matrículas do aluno' : 'Grave o aluno para ver as matrículas'} onClick={() => nav(`/academico/alunos/${id}/matriculas`)}>Matrículas</button>
+        <button className="btn footer-extra" disabled={!id} title={id ? 'Histórico de matrículas do aluno' : 'Grave o aluno para ver as matrículas'} onClick={() => void aviso.sair(() => nav(`/academico/alunos/${id}/matriculas`))}>Matrículas</button>
         <button className="btn footer-extra" disabled title="Disponível quando o módulo Financeiro for implantado">Financeiro</button>
       </div>
 

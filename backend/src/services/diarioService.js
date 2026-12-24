@@ -10,7 +10,9 @@ const hojeIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Americ
 function escopo(ctx) {
   const admin = ctx.usuario.nivel === 'Administrador';
   const nivel = ctx.permissoes['academico.diario'] ?? 0;
-  return { admin, prof: !!ctx.usuario.professor, tudo: admin || nivel >= 2, ver: admin || nivel >= 1 || !!ctx.usuario.professor, uid: ctx.usuario.id };
+  // consulta: vê todas as turmas só quem recebeu essa permissão (nivelDiario); o professor sem ela vê apenas as disciplinas dele
+  const consulta = admin || (ctx.nivelDiario ?? 0) >= 1;
+  return { admin, prof: !!ctx.usuario.professor, tudo: admin || nivel >= 2, consulta, ver: consulta || !!ctx.usuario.professor, uid: ctx.usuario.id };
 }
 
 export async function minhasTurmas(ctx, ano) {
@@ -21,7 +23,7 @@ export async function minhasTurmas(ctx, ano) {
     .join('disciplinas as d', 'd.id', 'm.disciplina_id')
     .where({ 't.ano': ano, 't.ativo': true, 'd.ativo': true })
     .select('t.id as turma_id', 't.serie', 't.nome', 't.turno', 'd.id as disciplina_id', 'd.nome as disciplina',
-      db.raw("(select count(*) from matriculas mt where mt.turma_id = t.id and mt.status = 'ativa')::int as alunos"),
+      db.raw("(select count(*) from matriculas mt join alunos am on am.id = mt.aluno_id where mt.turma_id = t.id and mt.status = 'ativa' and am.excluido_em is null)::int as alunos"),
       db.raw('(select max(a.data) from diario_aulas a where a.turma_id = t.id and a.disciplina_id = d.id) as ultima_aula'))
     .orderBy(['t.serie', 't.nome', 't.turno', 'd.nome']);
   if (!e.tudo && e.prof) {
@@ -39,13 +41,13 @@ async function contexto(ctx, turmaId, disciplinaId, { lancar = false } = {}) {
   if (!matriz) throw new HttpError(404, 'Esta disciplina não está na matriz da série desta turma.');
   const dono = e.prof && !!(await db('usuario_disciplinas').where({ usuario_id: e.uid, disciplina_id: disc.id }).first());
   const pode = e.tudo || dono;
-  if (!pode && !(e.ver && !lancar)) throw new HttpError(403, lancar ? 'Você só pode lançar nas suas disciplinas.' : 'Você não tem acesso a esta disciplina.');
+  if (!pode && !(e.consulta && !lancar)) throw new HttpError(403, lancar ? 'Você só pode lançar nas suas disciplinas.' : 'Você não tem acesso a esta disciplina.');
   if (lancar && !pode) throw new HttpError(403, 'Você só pode lançar nas suas disciplinas.');
   return { turma, disc, matriz, podeLancar: pode, uid: e.uid };
 }
 
 const alunosDaTurma = (turma) => db('matriculas as m').join('alunos as a', 'a.id', 'm.aluno_id')
-  .where({ 'm.turma_id': turma.id, 'm.status': 'ativa' }).select('a.id', 'a.nome_completo').orderByRaw('lower(a.nome_completo)');
+  .where({ 'm.turma_id': turma.id, 'm.status': 'ativa' }).whereNull('a.excluido_em').select('a.id', 'a.nome_completo').orderByRaw('lower(a.nome_completo)');
 
 function data(v, ano) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) || Number.isNaN(Date.parse(v))) throw new HttpError(400, 'Data inválida.');
@@ -108,7 +110,8 @@ export async function salvarDia(ctx, turmaId, disciplinaId, b) {
   await db.transaction(async (trx) => {
     const [reg] = await trx('diario_aulas').insert({ turma_id: c.turma.id, disciplina_id: c.disc.id, data: d, bimestre, aulas, conteudo: String(b.conteudo || '').trim().slice(0, 2000) || null, registrado_por: c.uid })
       .onConflict(['turma_id', 'disciplina_id', 'data']).merge({ bimestre, aulas, conteudo: String(b.conteudo || '').trim().slice(0, 2000) || null, registrado_por: c.uid, updated_at: trx.fn.now() }).returning('id');
-    await trx('diario_frequencia').where({ aula_id: reg.id }).del();
+    // regrava só quem está na turma: a frequência antiga de quem saiu continua guardada
+    await trx('diario_frequencia').where({ aula_id: reg.id }).whereIn('aluno_id', alunos).del();
     if (alunos.length) await trx('diario_frequencia').insert(alunos.map((id) => ({ aula_id: reg.id, aluno_id: id, status: faltas.has(id) ? 'F' : 'P' })));
   });
   return { ok: true, faltas: faltas.size, presentes: alunos.length - faltas.size, bimestre, avisos: av.avisos };

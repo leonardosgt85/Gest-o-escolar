@@ -44,6 +44,15 @@ export const MODULOS = [
   },
 ];
 
+// Habilitações iniciais (liga/desliga por módulo), usadas pela carga inicial (seeds/001_inicial.js). Módulos futuros ficam desligados.
+export const HABILITACOES_INICIAIS = [
+  { chave: 'gerencial', nome: 'Gerencial', descricao: 'Usuários, grupos de permissão e habilitações', ativo: true, nucleo: true, ordem: 1 },
+  { chave: 'academico', nome: 'Gestão Acadêmica', descricao: 'Alunos e pessoas (responsáveis)', ativo: true, nucleo: false, ordem: 2 },
+  { chave: 'financeiro', nome: 'Financeiro', descricao: 'Em breve', ativo: false, nucleo: false, ordem: 3 },
+  { chave: 'kanban', nome: 'Kanban', descricao: 'Em breve', ativo: false, nucleo: false, ordem: 4 },
+  { chave: 'administrativo', nome: 'Gerenciamento Administrativo', descricao: 'Em breve', ativo: false, nucleo: false, ordem: 5 },
+];
+
 export const TODAS = MODULOS.flatMap((m) => m.permissoes.map((p) => ({ ...p, modulo: m.chave })));
 export const POR_CHAVE = Object.fromEntries(TODAS.map((p) => [p.chave, p]));
 

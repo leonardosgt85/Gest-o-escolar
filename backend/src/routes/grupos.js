@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { db } from '../db.js';
 import { can } from '../middleware/auth.js';
 import { codigoValor, normalizarPermissoes } from '../permissions/catalog.js';
+import { permissoesAcima } from '../services/accessService.js';
 import { HttpError, limpar, wrap } from '../util.js';
 
 const router = Router();
@@ -24,6 +25,13 @@ function lerHorarios(h = {}) {
     out[j] = { de, ate };
   }
   return out;
+}
+
+// Quem não é administrador não cria nem altera perfil com acesso maior que o próprio.
+function checarConcessao(req, permissoes, atuais) {
+  if (req.user.nivel === 'Administrador') return;
+  const acima = permissoesAcima(permissoes, req.ctx.permissoes, atuais);
+  if (acima.length) throw new HttpError(403, `Você não pode conceder um acesso maior que o seu: ${acima.slice(0, 3).join('; ')}${acima.length > 3 ? ` e mais ${acima.length - 3}` : ''}.`);
 }
 
 async function salvarPermissoes(trx, grupoId, permissoes = {}) {
@@ -77,6 +85,7 @@ router.post(
     if (!n) throw new HttpError(400, 'Informe o nome do grupo.');
     if (vinculo_perfil && !VINCULOS.includes(vinculo_perfil)) throw new HttpError(400, 'Vínculo de perfil inválido.');
     if (await db('grupos_permissao').whereRaw('lower(nome) = ?', [n.toLowerCase()]).first()) throw new HttpError(409, 'Já existe um grupo com este nome.');
+    checarConcessao(req, permissoes);
     const id = await db.transaction(async (trx) => {
       const [g] = await trx('grupos_permissao')
         .insert({ nome: n, vinculo_perfil: vinculo_perfil || 'Todos', horarios: JSON.stringify(lerHorarios(horarios)) })
@@ -100,6 +109,8 @@ router.put(
     if (vinculo_perfil && !VINCULOS.includes(vinculo_perfil)) throw new HttpError(400, 'Vínculo de perfil inválido.');
     const dup = await db('grupos_permissao').whereRaw('lower(nome) = ?', [n.toLowerCase()]).whereNot({ id: g.id }).first();
     if (dup) throw new HttpError(409, 'Já existe um grupo com este nome.');
+    const linhas = await db('grupo_permissoes').where({ grupo_id: g.id });
+    checarConcessao(req, permissoes, Object.fromEntries(linhas.map((l) => [l.chave, l.valor])));
     await db.transaction(async (trx) => {
       await trx('grupos_permissao')
         .where({ id: g.id })

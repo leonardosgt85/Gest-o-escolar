@@ -97,7 +97,7 @@ router.get('/diario-mensal', can('academico.diario', 1), wrap(async (req, res) =
 // Carga horária (meta × previstas × dadas): quem tem o diário em Consulta vê tudo; o professor só as disciplinas dele.
 async function dadosCargaHoraria(req) {
   const adm = req.user.nivel === 'Administrador';
-  const nivelDiario = req.ctx.permissoes['academico.diario'] ?? 0;
+  const nivelDiario = req.ctx.nivelDiario ?? 0; // sem contar o acesso automático do professor
   const soProf = !adm && nivelDiario < 1;
   if (soProf && !req.ctx.usuario.professor) throw new HttpError(403, 'Você não tem acesso a este relatório.');
   const ano = Number(req.query.ano) || new Date().getFullYear();

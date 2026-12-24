@@ -2,7 +2,9 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { db } from '../db.js';
 import { can } from '../middleware/auth.js';
-import { dataLimiteVencida } from '../services/accessService.js';
+import { dataLimiteVencida, permissoesAcima } from '../services/accessService.js';
+import { encerrarOutras } from '../services/sessionService.js';
+import { config } from '../config.js';
 import { NIVEIS_USUARIO, codigoValor, normalizarPermissoes } from '../permissions/catalog.js';
 import { HttpError, ehData, limpar, pick, semAcento, semAcentoSql, wrap } from '../util.js';
 
@@ -84,6 +86,25 @@ function checarNivel(req, dados) {
   }
 }
 
+// Quem não é administrador só concede o que ele mesmo tem (permissões extras, perfil de acesso e "É professor" para si).
+async function checarConcessao(req, dados, atual) {
+  if (req.user.nivel === 'Administrador') return;
+  const minhas = req.ctx.permissoes;
+  const recusar = (nomes) => { throw new HttpError(403, `Você não pode conceder um acesso maior que o seu: ${nomes.slice(0, 3).join('; ')}${nomes.length > 3 ? ` e mais ${nomes.length - 3}` : ''}.`); };
+  if (req.body.permissoes_extras) {
+    const acima = permissoesAcima(req.body.permissoes_extras, minhas, atual?.permissoes_extras);
+    if (acima.length) recusar(acima);
+  }
+  if (dados.grupo_id && Number(dados.grupo_id) !== atual?.grupo_id) {
+    const linhas = await db('grupo_permissoes').where({ grupo_id: dados.grupo_id });
+    const acima = permissoesAcima(Object.fromEntries(linhas.map((l) => [l.chave, l.valor])), minhas);
+    if (acima.length) recusar(acima);
+  }
+  if (atual?.id === req.user.id && dados.professor === true && !atual.professor && (minhas['academico.diario'] ?? 0) < 2) {
+    throw new HttpError(403, 'Você não pode marcar a si mesmo como professor. Peça a um administrador.');
+  }
+}
+
 router.post(
   '/',
   can('gerencial.usuarios', 2),
@@ -91,6 +112,7 @@ router.post(
     const dados = limpar(pick(req.body, CAMPOS));
     validar(dados, { criando: true, body: req.body });
     checarNivel(req, dados);
+    await checarConcessao(req, dados);
     const senha = String(req.body.senha || '');
     if (senha.length < 6) throw new HttpError(400, 'A senha deve ter ao menos 6 caracteres.');
     dados.email = dados.email.toLowerCase();
@@ -120,6 +142,7 @@ router.put(
     if (atual.nivel === 'Administrador' && req.user.nivel !== 'Administrador') {
       throw new HttpError(403, 'Apenas administradores podem alterar outro administrador.');
     }
+    await checarConcessao(req, dados, atual);
     if (dados.email) {
       dados.email = dados.email.toLowerCase();
       const dup = await db('usuarios').whereRaw('lower(email) = ?', [dados.email]).whereNot({ id: atual.id }).first();
@@ -141,6 +164,8 @@ router.put(
     await salvarDisciplinas(atual.id, req.body, 'professor' in dados && !dados.professor ? false : undefined);
     // inativar derruba as sessões abertas
     if (dados.situacao === 'Inativo') await db('sessoes').where({ usuario_id: atual.id }).del();
+    // senha trocada: encerra as sessões abertas do usuário (menos a de quem está gravando)
+    else if (upd.senha_hash) await encerrarOutras(atual.id, req.cookies?.[config.cookieName]);
     res.json({ ok: true });
   }),
 );

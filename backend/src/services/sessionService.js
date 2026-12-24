@@ -30,6 +30,13 @@ export async function encerrarSessao(token) {
   if (token) await db('sessoes').where({ token_hash: hash(token) }).del();
 }
 
+/** Encerra as sessões do usuário, menos a do token informado (usado ao trocar a senha). */
+export async function encerrarOutras(usuarioId, token) {
+  const q = db('sessoes').where({ usuario_id: usuarioId });
+  if (token) q.whereNot({ token_hash: hash(token) });
+  await q.del();
+}
+
 export async function limparExpiradas() {
   await db('sessoes').where('expira_em', '<', new Date()).del();
 }

@@ -35,7 +35,8 @@ function filtros(q, query) {
   if (query.codigo) q.where('a.id', Number(query.codigo) || 0);
   if (query.nome) q.whereRaw(`${semAcentoSql('a.nome_completo')} like ?`, [`%${likeSeguro(semAcento(query.nome))}%`]);
   if (query.matricula) q.whereRaw("coalesce(a.matricula,'') like ?", [`%${likeSeguro(query.matricula)}%`]);
-  if (query.cpf) q.whereRaw("regexp_replace(coalesce(a.cpf,''), '\\D', '', 'g') like ?", [`%${soDigitos(query.cpf)}%`]);
+  if (query.cpf && !soDigitos(query.cpf)) q.whereRaw('false'); // CPF sem nenhum número: não encontra ninguém (antes listava todos)
+  else if (query.cpf) q.whereRaw("regexp_replace(coalesce(a.cpf,''), '\\D', '', 'g') like ?", [`%${soDigitos(query.cpf)}%`]);
   if (query.responsavel_id) {
     const id = Number(query.responsavel_id);
     q.where((b) => b.where('a.pai_id', id).orWhere('a.mae_id', id).orWhere('a.resp_pedagogico_id', id));
@@ -56,7 +57,10 @@ router.get(
     const base = juntar(db('alunos as a'));
     filtros(base, req.query);
     if (SITUACOES[req.query.situacao_mat]) SITUACOES[req.query.situacao_mat](base);
-    const resumoQ = juntar(db('alunos as a')).whereNull('a.excluido_em')
+    // contagens dos botões de situação: seguem os mesmos filtros da lista (menos a própria situação)
+    const resumoQ = juntar(db('alunos as a'));
+    filtros(resumoQ, req.query);
+    resumoQ
       .select(db.raw("count(*) filter (where m.status = 'ativa')::int as matriculado"),
         db.raw("count(*) filter (where m.status in ('pre_matricula','aguardando_documentos','aguardando_assinatura','aguardando_parcela'))::int as andamento"),
         db.raw("count(*) filter (where m.status = 'nao_renovou')::int as nao_renovou"),
@@ -171,6 +175,9 @@ router.delete(
   '/:id',
   can('academico.alunos.excluir', 1),
   wrap(async (req, res) => {
+    const anoAtual = Number(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Cuiaba' }).slice(0, 4));
+    const ativa = await db('matriculas').where({ aluno_id: req.params.id, status: 'ativa' }).where('ano', '>=', anoAtual).orderBy('ano').first('ano');
+    if (ativa) throw new HttpError(409, `Este aluno tem matrícula ativa em ${ativa.ano} e não pode ser excluído.`);
     const n = await db('alunos').where({ id: req.params.id }).whereNull('excluido_em').update({ excluido_em: db.fn.now(), updated_by: req.user.id });
     if (!n) throw new HttpError(404, 'Aluno não encontrado.');
     res.json({ ok: true });

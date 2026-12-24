@@ -77,8 +77,8 @@ router.get('/series', ler, wrap(async (req, res) => {
 
 /* ---------- turmas ---------- */
 const ocupacao = async (turmaId, exceto) => {
-  const q = db('matriculas').where({ turma_id: turmaId, status: 'ativa' });
-  if (exceto) q.whereNot({ id: exceto });
+  const q = db('matriculas as m').join('alunos as a', 'a.id', 'm.aluno_id').whereNull('a.excluido_em').where({ 'm.turma_id': turmaId, 'm.status': 'ativa' });
+  if (exceto) q.whereNot({ 'm.id': exceto });
   return Number((await q.count('* as n').first()).n);
 };
 const msgCheia = (t) => `A turma ${t.serie} ${t.nome} (${t.turno}) está cheia (limite de ${t.limite_alunos} alunos). Crie outra turma da série ${t.serie} em Turmas e ano letivo.`;
@@ -89,7 +89,7 @@ const lerTurmas = (req, res, next) => (admin(req) || nivel(req, 'gerencial.cadas
 const veValores = (req) => admin(req) || nivel(req, 'gerencial.cadastros') >= 1 || nivel(req, 'academico.valores') >= 1;
 router.get('/turmas', lerTurmas, wrap(async (req, res) => {
   const q = db('turmas as t')
-    .select('t.*', db.raw("(select count(*) from matriculas m where m.turma_id = t.id and m.status = 'ativa')::int as alunos"))
+    .select('t.*', db.raw("(select count(*) from matriculas m join alunos a on a.id = m.aluno_id where m.turma_id = t.id and m.status = 'ativa' and a.excluido_em is null)::int as alunos"))
     .orderBy([{ column: 't.ano', order: 'desc' }, 't.serie', 't.nome', 't.turno']);
   if (req.query.ano) q.where('t.ano', Number(req.query.ano));
   // ano (mais novo primeiro) → série na ordem da escola (Infantil → Médio) → turma → turno
@@ -209,8 +209,10 @@ router.put('/turmas/:id/componentes', gravarGrade, wrap(async (req, res) => {
   const validas = new Set(await db('disciplinas').whereIn('id', lista.map((c) => c.disciplina_id)).pluck('id'));
   if (lista.some((c) => !validas.has(c.disciplina_id))) throw new HttpError(400, 'Disciplina inválida.');
   await db.transaction(async (trx) => {
+    // a tela não envia o esquema de notas: mantém o que cada disciplina já tinha
+    const esquemas = new Map((await trx('turma_componentes').where({ turma_id: t.id }).select('disciplina_id', 'esquema_id')).map((c) => [c.disciplina_id, c.esquema_id]));
     await trx('turma_componentes').where({ turma_id: t.id }).del();
-    if (lista.length) await trx('turma_componentes').insert(lista);
+    if (lista.length) await trx('turma_componentes').insert(lista.map((c) => ({ ...c, esquema_id: esquemas.get(c.disciplina_id) ?? null })));
   });
   res.json({ ok: true });
 }));
@@ -222,10 +224,10 @@ const mesmaSerie = (a, b) => txt(a).toLowerCase() === txt(b).toLowerCase();
 
 async function matriculasSemTurma(ano) {
   const mats = await db('matriculas as m').join('alunos as a', 'a.id', 'm.aluno_id')
-    .where({ 'm.ano': ano, 'm.status': 'ativa' }).whereNull('m.turma_id')
+    .where({ 'm.ano': ano, 'm.status': 'ativa' }).whereNull('m.turma_id').whereNull('a.excluido_em')
     .select('m.id as matricula_id', 'a.nome_completo as aluno', 'm.serie', 'm.turno').orderByRaw('lower(a.nome_completo)');
   const turmas = (await db('turmas').where({ ano, ativo: true })
-    .select('*', db.raw("(select count(*) from matriculas x where x.turma_id = turmas.id and x.status = 'ativa')::int as ocupadas")))
+    .select('*', db.raw("(select count(*) from matriculas x join alunos ax on ax.id = x.aluno_id where x.turma_id = turmas.id and x.status = 'ativa' and ax.excluido_em is null)::int as ocupadas")))
     .sort((a, b) => compararSerie(a.serie, b.serie) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
   return mats.map((m) => ({ ...m, candidatas: turmas.filter((t) => mesmaSerie(t.serie, m.serie)).map((t) => ({ id: t.id, nome: `${t.serie} ${t.nome} — ${t.turno}`, turno: t.turno, cheia: !!t.limite_alunos && t.ocupadas >= t.limite_alunos })), unica: turmas.filter((t) => mesmaSerie(t.serie, m.serie) && turnoNorm(t.turno) === turnoNorm(m.turno)) }));
 }
@@ -316,7 +318,7 @@ router.post('/matriz/copiar', gravar, wrap(async (req, res) => {
   let copiados = 0;
   for (const i of itens) {
     const r = await db('matriz_curricular')
-      .insert({ ano: para, serie: i.serie, disciplina_id: i.disciplina_id, carga_horaria: i.carga_horaria, aulas_semana: i.aulas_semana, dias_semana: JSON.stringify(i.dias_semana), ch_fases: i.ch_fases ? JSON.stringify(i.ch_fases) : null, unidade_ch: i.unidade_ch })
+      .insert({ ano: para, serie: i.serie, disciplina_id: i.disciplina_id, carga_horaria: i.carga_horaria, aulas_semana: i.aulas_semana, dias_semana: JSON.stringify(i.dias_semana), ch_fases: i.ch_fases ? JSON.stringify(i.ch_fases) : null, unidade_ch: i.unidade_ch, esquema_id: i.esquema_id })
       .onConflict(['ano', 'serie', 'disciplina_id']).ignore().returning('id');
     copiados += r.length;
   }

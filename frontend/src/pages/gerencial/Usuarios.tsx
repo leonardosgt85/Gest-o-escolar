@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, qs } from '../../api';
 import { ACESSO, useAuth } from '../../auth';
-import { Crumbs, Alert, DataTable, FormSections, Modal, Tabs, useConfirmar, useFlash, type Section, useLimpaErro } from '../../components/ui';
+import { useAvisoSaida, useSujo, Crumbs, Alert, DataTable, FormSections, Modal, Tabs, useConfirmar, useFlash, type Section, useLimpaErro } from '../../components/ui';
 import DisciplinaSelect from '../../components/DisciplinaSelect';
 import PermissionEditor from '../../components/PermissionEditor';
 import { fmtDataHora, lerArquivoComoDataUrl } from '../../lib/utils';
@@ -92,6 +92,9 @@ function UsuarioModal({ id, readOnly, souAdmin, onClose, onSaved }: { id?: numbe
   const [aba, setAba] = useState(0);
   const [form, setForm] = useState<Record<string, any>>({ nivel: 'Usuário', situacao: 'Ativo', outras_informacoes: {}, permissoes_extras: {} });
   const { can } = useAuth();
+  const { sujo, marcarSalvo } = useSujo(form);
+  const aviso = useAvisoSaida(sujo && !readOnly);
+  const fechar = () => void aviso.sair(onClose);
   const [grupos, setGrupos] = useState<{ id: number; nome: string }[]>([]);
   const [erro, setErro] = useState('');
   useLimpaErro(erro, () => setErro(''), form);
@@ -105,7 +108,7 @@ function UsuarioModal({ id, readOnly, souAdmin, onClose, onSaved }: { id?: numbe
 
   useEffect(() => {
     api.get('/grupos').then(setGrupos).catch(() => {});
-    if (id) api.get(`/usuarios/${id}`).then((u) => setForm({ ...u, data_limite: u.data_limite || '', disciplinas_ids: u.disciplinas_ids || [] })).catch((e) => setErro(e.message));
+    if (id) api.get(`/usuarios/${id}`).then((u) => { const f = { ...u, data_limite: u.data_limite || '', disciplinas_ids: u.disciplinas_ids || [] }; setForm(f); marcarSalvo(f); }).catch((e) => setErro(e.message));
   }, [id]);
 
   const dados: Section[] = [{
@@ -127,7 +130,7 @@ function UsuarioModal({ id, readOnly, souAdmin, onClose, onSaved }: { id?: numbe
     if (form.professor && !(form.disciplinas_ids || []).length) { // validação antes de enviar
       setAba(0); setErroDisc('Marque ao menos uma disciplina para o professor.'); irParaDisciplinas(); return;
     }
-    const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Cuiaba' });
     if (form.data_limite && String(form.data_limite) < hoje) {
       const ok = await conf.pedir({ titulo: 'Data limite já passou', texto: <>A data limite (<b>{String(form.data_limite).split('-').reverse().join('/')}</b>) já passou. Com ela o usuário <b>não consegue entrar</b> no sistema e fica como “Expirado” na lista. Gravar mesmo assim?</>, confirmar: 'Gravar mesmo assim', cancelar: 'Voltar e corrigir' });
       if (!ok) { setAba(0); return; }
@@ -146,12 +149,13 @@ function UsuarioModal({ id, readOnly, souAdmin, onClose, onSaved }: { id?: numbe
   const abas = ['Dados cadastrais', ...(MOSTRAR_NAO_APLICADOS ? ['Outras Informações'] : []), 'Permissões extras'];
 
   return (
-    <Modal title={id ? `Usuário ${id}` : 'Novo usuário'} onClose={onClose} wide
+    <Modal title={id ? `Usuário ${id}` : 'Novo usuário'} onClose={fechar} wide
       footer={<>
-        <button className="btn" onClick={onClose}>Fechar</button>
+        <button className="btn" onClick={fechar}>Fechar</button>
         {!readOnly && <button className="btn btn-primary" disabled={salvando} onClick={gravar}>{salvando ? 'Gravando…' : 'Gravar'}</button>}
       </>}>
       {conf.dialog}
+      {aviso.dialog}
       <Alert>{erro}</Alert>
       <Tabs tabs={abas} active={aba} onChange={setAba} />
       {abas[aba] === 'Dados cadastrais' && (

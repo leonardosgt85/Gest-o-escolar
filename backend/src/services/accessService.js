@@ -1,4 +1,4 @@
-import { TODAS, TIPOS, codigoValor } from '../permissions/catalog.js';
+import { TODAS, TIPOS, POR_CHAVE, codigoValor } from '../permissions/catalog.js';
 
 // Acesso efetivo = Habilitação do módulo ∩ (Grupo de Permissão + extras do usuário).
 // "Administrador" tem o máximo em tudo, mas continua limitado pelas habilitações.
@@ -22,11 +22,25 @@ export function calcularPermissoes({ usuario, grupoPerms, extras, modulosAtivos 
   return resultado;
 }
 
+/**
+ * Ninguém concede acesso maior que o próprio: devolve os nomes das permissões de `novas` que passam do nível de quem
+ * está gravando (`minhas`). O que já estava gravado (`atuais`) pode ser mantido ou reduzido, só não aumentado.
+ */
+export function permissoesAcima(novas, minhas, atuais = {}) {
+  const acima = [];
+  for (const [chave, valor] of Object.entries(novas || {})) {
+    const novo = codigoValor(chave, valor) ?? 0;
+    if (novo > (codigoValor(chave, atuais?.[chave]) ?? 0) && novo > (minhas?.[chave] ?? 0)) acima.push(POR_CHAVE[chave].nome);
+  }
+  return acima;
+}
+
 const DIAS = ['domingo', 'seg_sex', 'seg_sex', 'seg_sex', 'seg_sex', 'seg_sex', 'sabado'];
 
-function agoraBrasilia() {
+// Horário da escola (Cuiabá).
+function agoraEscola() {
   const partes = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Sao_Paulo',
+    timeZone: 'America/Cuiaba',
     weekday: 'short',
     hour: '2-digit',
     minute: '2-digit',
@@ -46,7 +60,7 @@ const paraMin = (hhmm) => {
 // Horários de acesso do grupo: campo em branco = liberado. Feriado não é verificado (sem calendário ainda).
 export function dentroDoHorario(horarios) {
   if (!horarios) return true;
-  const { dia, minutos } = agoraBrasilia();
+  const { dia, minutos } = agoraEscola();
   const janela = horarios[DIAS[dia]];
   if (!janela) return true;
   const de = paraMin(janela.de);
@@ -60,6 +74,6 @@ export function dentroDoHorario(horarios) {
 
 export function dataLimiteVencida(dataLimite) {
   if (!dataLimite) return false;
-  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cuiaba' }).format(new Date());
   return hoje > String(dataLimite).slice(0, 10);
 }

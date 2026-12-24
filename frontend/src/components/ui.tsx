@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { buscarCep, getPath, maskCep, maskCpf, maskFone, setPath, UFS, useOpcoes } from '../lib/utils';
 
 /* ---------- Breadcrumb (cada nível com link volta para aquele nível) ---------- */
@@ -271,6 +271,39 @@ export function useLimpaErro(erro: unknown, limpar: () => void, dep: unknown) {
     anterior.current = dep;
     if (erro) limpar();
   }, [dep]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/* ---------- Aviso ao sair de um formulário com alterações não gravadas ---------- */
+/** Compara o formulário com a última versão gravada/carregada. Chame `marcarSalvo(form)` ao carregar e ao gravar. */
+export function useSujo(form: unknown) {
+  const [base, setBase] = useState<unknown>(form);
+  const sujo = useMemo(() => base !== form && JSON.stringify(base) !== JSON.stringify(form), [base, form]);
+  return { sujo, marcarSalvo: setBase };
+}
+/** Protege links do sistema, recarga e fechamento da aba. Para botões, use `sair(() => ...)`. Coloque `dialog` na tela. */
+export function useAvisoSaida(sujo: boolean) {
+  const nav = useNavigate();
+  const { pedir, dialog } = useConfirmar();
+  const sair = useCallback(async (seguir: () => void) => {
+    if (sujo && !(await pedir({ titulo: 'Alterações não gravadas', texto: 'Há alterações que ainda não foram gravadas. Se sair agora, elas serão perdidas.', confirmar: 'Sair sem gravar', cancelar: 'Continuar editando', perigo: true }))) return;
+    seguir();
+  }, [sujo, pedir]);
+  useEffect(() => {
+    if (!sujo) return undefined;
+    const antes = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    const clique = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || a.hasAttribute('download') || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      e.preventDefault(); e.stopPropagation();
+      void sair(() => nav(url.pathname + url.search));
+    };
+    window.addEventListener('beforeunload', antes);
+    document.addEventListener('click', clique, true);
+    return () => { window.removeEventListener('beforeunload', antes); document.removeEventListener('click', clique, true); };
+  }, [sujo, sair, nav]);
+  return { sair, dialog };
 }
 
 /* ---------- Confirmação (no lugar do window.confirm) ---------- */

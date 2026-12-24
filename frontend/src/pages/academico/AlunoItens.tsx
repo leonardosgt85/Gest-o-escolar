@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../api';
 import { useAuth } from '../../auth';
@@ -124,9 +124,23 @@ export default function AlunoItens() {
   );
 }
 
+const hoje = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Cuiaba' });
+/** Um envio por vez: o segundo clique é ignorado enquanto o primeiro não terminou (evita lançar duas vezes). */
+function useEnvioUnico() {
+  const trava = useRef(false);
+  const [enviando, setEnviando] = useState(false);
+  const enviar = async (fn: () => Promise<void>) => {
+    if (trava.current) return;
+    trava.current = true; setEnviando(true);
+    try { await fn(); } finally { trava.current = false; setEnviando(false); }
+  };
+  return { enviando, enviar };
+}
+
 function NovoItem({ d, fin, onClose, onSaved }: { d: Dados; fin: boolean; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ catalogo_id: d.catalogo[0] ? String(d.catalogo[0].id) : '', tipo: 'uniforme', descricao: '', tamanho: '', quantidade: '1', valor_total: '', bimestre_inicio: '1', pagar: false, pg_valor: '', pg_forma: 'cartao_credito', pg_parcelas: '1', pg_obs: '' });
   const [erro, setErro] = useState('');
+  const { enviando, enviar } = useEnvioUnico();
   const cat = d.catalogo.find((c) => String(c.id) === f.catalogo_id);
   const livre = !f.catalogo_id;
   const porBim = cat ? cat.por_bimestre : f.tipo === 'material';
@@ -141,7 +155,7 @@ function NovoItem({ d, fin, onClose, onSaved }: { d: Dados; fin: boolean; onClos
     try { await api.post(`/itens/aluno/${d.aluno.id}`, corpo); onSaved(); } catch (e) { setErro(e instanceof Error ? e.message : String(e)); }
   }
   return (
-    <Modal title="Novo item" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancelar</button><button className="btn btn-primary" onClick={() => void gravar()}>Registrar</button></>}>
+    <Modal title="Novo item" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancelar</button><button className="btn btn-primary" disabled={enviando} onClick={() => void enviar(gravar)}>{enviando ? 'Registrando…' : 'Registrar'}</button></>}>
       <Alert>{erro}</Alert>
       <div className="grid">
         <div className="field span-4"><label htmlFor="n-cat">Item</label>
@@ -170,16 +184,17 @@ function NovoItem({ d, fin, onClose, onSaved }: { d: Dados; fin: boolean; onClos
 }
 
 function PagamentoModal({ item, onClose, onSaved }: { item: Item; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ valor: String(item.saldo).replace('.', ','), forma: 'cartao_credito', parcelas: '1', data: new Date().toISOString().slice(0, 10), observacao: '' });
+  const [f, setF] = useState({ valor: String(item.saldo).replace('.', ','), forma: 'cartao_credito', parcelas: '1', data: hoje(), observacao: '' });
   const [erro, setErro] = useState('');
+  const { enviando, enviar } = useEnvioUnico();
   async function gravar() { setErro(''); try { await api.post(`/itens/${item.id}/pagamentos`, { ...f, parcelas: Number(f.parcelas) || 1 }); onSaved(); } catch (e) { setErro(e instanceof Error ? e.message : String(e)); } }
   return (
-    <Modal title={`Pagamento — ${item.descricao}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancelar</button><button className="btn btn-primary" onClick={() => void gravar()}>Lançar</button></>}>
+    <Modal title={`Pagamento — ${item.descricao}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancelar</button><button className="btn btn-primary" disabled={enviando} onClick={() => void enviar(gravar)}>{enviando ? 'Lançando…' : 'Lançar'}</button></>}>
       <Alert>{erro}</Alert>
       <p style={{ marginTop: 0 }}>Saldo atual: <b>{brl(item.saldo)}</b></p>
       <div className="grid">
         <div className="field span-2"><label htmlFor="p-v">Valor (R$)</label><input id="p-v" className="input" inputMode="decimal" value={f.valor} onChange={(e) => setF({ ...f, valor: moeda(e.target.value) })} /></div>
-        <div className="field span-2"><label htmlFor="p-d">Data</label><input id="p-d" className="input" type="date" max={new Date().toISOString().slice(0, 10)} value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></div>
+        <div className="field span-2"><label htmlFor="p-d">Data</label><input id="p-d" className="input" type="date" max={hoje()} value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></div>
         <div className="field span-2"><label htmlFor="p-f">Forma</label><select id="p-f" className="input" value={f.forma} onChange={(e) => setF({ ...f, forma: e.target.value })}>{Object.entries(FORMAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
         {f.forma === 'cartao_credito' && <div className="field"><label htmlFor="p-p">Parcelas</label><input id="p-p" className="input" inputMode="numeric" value={f.parcelas} onChange={(e) => setF({ ...f, parcelas: e.target.value.replace(/\D/g, '') })} /></div>}
         <div className="field span-4"><label htmlFor="p-o">{f.forma === 'boleto' ? 'Justificativa do boleto' : 'Observação'}</label><input id="p-o" className="input" value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} /></div>

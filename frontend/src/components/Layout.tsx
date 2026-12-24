@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { MENU, modulosVisiveis } from '../menu';
 import Icon from './Icon';
+import MenuAjuda from './MenuAjuda';
 
 const CHAVE_COLAPSADO = 'csm.sidebar.colapsado';
 const MOBILE = '(max-width: 900px)';
@@ -158,7 +159,7 @@ export default function Layout() {
           </button>
           <Link to="/" className="topbar-logo" aria-label="Início"><img src="/logo-csm-mark.jpg" alt="CSM" /></Link>
           <div className="topbar-spacer" />
-          <Link to="/ajuda" className="icon-btn" title="Ajuda" aria-label="Ajuda"><Icon name="help" /></Link>
+          <MenuAjuda />
           <div className="user-chip">
             <div className="user-text">
               <b>{me?.nome}</b>

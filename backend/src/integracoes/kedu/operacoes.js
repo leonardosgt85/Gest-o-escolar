@@ -1,0 +1,49 @@
+// Operações da Kedu usadas pelo sistema. Cada função é uma chamada da documentação (docs.kedutech.com.br).
+import { config } from '../../config.js';
+import { executar } from './cliente.js';
+import { dePlano, paraBaixa, paraDependente, paraParcelas, paraResponsavel } from './conversor.js';
+
+const PLANO = 'refId billings { id refId value dueDate billingStatus amountPaid paymentDate paymentType digitableLine pixCode firstBillingId }';
+const daEscola = () => ({ companyId: { eq: config.kedu.empresaId }, deleted: { eq: false } });
+
+/* ---------- cadastros ---------- */
+export async function acharResponsavel(cpf) {
+  const d = await executar('query($w: FinancialOwnerFilterInput) { financialOwners(take: 1, where: $w) { items { refId } } }', { w: { cpf: { eq: cpf }, ...daEscola() } });
+  return d.financialOwners?.items?.[0]?.refId || null;
+}
+export async function incluirResponsavel(pessoa) {
+  const d = await executar('mutation($d: AddFinancialOwnerDataInput!) { addFinancialOwner(data: $d) { id } }', { d: { ...paraResponsavel(pessoa), companyId: config.kedu.empresaId } });
+  return d.addFinancialOwner.id;
+}
+export async function incluirDependente(aluno, responsavelRef) {
+  const d = await executar('mutation($d: AddDependentDataInput!) { addDependent(data: $d) { id } }', { d: { ...paraDependente(aluno, responsavelRef), companyId: config.kedu.empresaId } });
+  return d.addDependent.id;
+}
+
+/* ---------- plano de pagamento ---------- */
+const consultarPlano = async (w) => dePlano((await executar(`query($w: PaymentPlanFilterInput) { paymentPlans(take: 1, where: $w) { items { ${PLANO} } } }`, { w })).paymentPlans?.items?.[0]);
+export const planoPorRef = (ref) => consultarPlano({ refId: { eq: ref } });
+export const planoPorIdentificador = (identificador) => consultarPlano({ description: { eq: identificador }, ...daEscola() });
+
+export async function criarPlano({ responsavelRef, dependenteRef, identificador, parcelas }) {
+  const { empresaId, integracaoId, centroCustoId } = config.kedu;
+  const d = await executar('mutation($d: AddPaymentPlanDataInput!) { addPaymentPlan(data: $d) { id } }', { d: {
+    companyId: empresaId, financialIntegrationId: integracaoId, ...(centroCustoId ? { costCenterId: centroCustoId } : {}), paymentPlanType: 'MONTHLY',
+    financialOwnerRefId: responsavelRef, dependentRefId: dependenteRef, description: identificador, parcelQuantity: parcelas.length, billings: paraParcelas(parcelas),
+  } });
+  return d.addPaymentPlan.id;
+}
+/** Devolve quantas parcelas havia e quantas a Kedu não conseguiu cancelar nem agendar. */
+export async function cancelarPlano(ref, motivo) {
+  const d = await executar('mutation($d: CancelPaymentPlanDataInput!) { cancelPaymentPlan(data: $d) { canceled scheduled } }', { d: { refId: ref, cancellationReason: 'REGISTRY_CANCELLATION', cancellationDescription: motivo, scheduleCancellationIfNotRegistered: true } });
+  return { total: d.cancelPaymentPlan.length, falhas: d.cancelPaymentPlan.filter((x) => !x.canceled && !x.scheduled).length };
+}
+
+/* ---------- cobrança ---------- */
+export const baixaManual = async (dados) => { await executar('mutation($d: ManualPaymentDataInput!) { manualPayment(data: $d) }', { d: paraBaixa(dados) }); };
+export const enderecoBoleto = async (ref) => (await executar('query($d: GetBillingDataInput!) { billingDocumentUrl(data: $d) }', { d: { refId: ref } })).billingDocumentUrl;
+
+/* ---------- conferência da conexão (somente leitura) ---------- */
+export const listarEscolas = async () => (await executar('query { companies(take: 20) { totalCount items { id name } } }')).companies;
+export const listarIntegracoes = async () => (await executar('query { financialIntegrations(take: 20) { totalCount items { id description chargeMethodType environmentType } } }')).financialIntegrations;
+export const listarCentrosDeCusto = async () => (await executar('query { costCenters(take: 50) { totalCount items { id name companyId garantivel } } }')).costCenters;

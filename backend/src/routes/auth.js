@@ -3,20 +3,26 @@ import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { db } from '../db.js';
 import { config } from '../config.js';
-import { criarSessao, encerrarSessao } from '../services/sessionService.js';
+import { criarSessao, encerrarOutras, encerrarSessao } from '../services/sessionService.js';
 import { carregarContexto, motivoBloqueio, requireAuth } from '../middleware/auth.js';
 import { MODULOS, TIPOS } from '../permissions/catalog.js';
 import { HttpError, wrap } from '../util.js';
 
 const router = Router();
 
-const limiteLogin = rateLimit({
+// Só as tentativas ERRADAS contam: a escola inteira sai pelo mesmo endereço de internet, então os logins certos não podem
+// esgotar o limite. São dois limites: por e-mail (naquele endereço) e, mais folgado, pelo endereço.
+const limite = (max, extra) => rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Muitas tentativas de login. Tente novamente em alguns minutos.' },
+  ...extra,
 });
+const limiteEndereco = limite(100);
+const limiteEmail = limite(10, { keyGenerator: (req) => `${req.ip}|${String(req.body?.email || '').trim().toLowerCase().slice(0, 200)}` });
 
 function opcoesCookie() {
   return { httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, path: '/' };
@@ -42,7 +48,8 @@ export function montarMe(ctx) {
 
 router.post(
   '/login',
-  limiteLogin,
+  limiteEndereco,
+  limiteEmail,
   wrap(async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const senha = String(req.body?.senha || '');
@@ -79,6 +86,7 @@ router.post(
     const ok = await bcrypt.compare(String(senha_atual || ''), req.user.senha_hash);
     if (!ok) throw new HttpError(400, 'Senha atual incorreta.');
     await db('usuarios').where({ id: req.user.id }).update({ senha_hash: await bcrypt.hash(String(nova_senha), 10), updated_at: db.fn.now() });
+    await encerrarOutras(req.user.id, req.cookies?.[config.cookieName]);
     res.json({ ok: true });
   }),
 );

@@ -78,7 +78,7 @@ export default function GrupoForm() {
         {aba === 0 && <PermissionEditor valores={permissoes} onChange={setPermissoes} readOnly={readOnly} />}
         {aba === 1 && (
           <>
-            <Alert kind="info">Horário de Brasília. Preencha início e fim juntos; os dois em branco = liberado o dia todo. O fim deve ser depois do início (o horário não atravessa a meia-noite). Administradores não são limitados por horário. O horário de feriado ainda não é verificado (não há calendário).</Alert>
+            <Alert kind="info">Horário de Cuiabá. Preencha início e fim juntos; os dois em branco = liberado o dia todo. O fim deve ser depois do início (o horário não atravessa a meia-noite). Administradores não são limitados por horário. O horário de feriado ainda não é verificado (não há calendário).</Alert>
             {JANELAS.map(([k, rotulo]) => (
               <div className="perm-row perm-row-time" key={k}>
                 <div>{rotulo}: entre</div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { nestaSerie } from '../../lib/series';
+import { avisoIdade, nestaSerie } from '../../lib/series';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { useAuth } from '../../auth';
@@ -45,6 +45,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   const igual = (a: string | null, b: string | null) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
   const turnosSem = f.serie ? TURNOS.filter((t) => !e.turmas_disponiveis.some((x) => igual(x.serie, f.serie) && x.turno === t)) : TURNOS.slice();
   const prontoLink = !!(m.serie && m.turno && m.responsavel_chave && m.valor_parcela != null);
+  const alertaIdade = efetivada ? '' : avisoIdade(e.aluno.nascimento, f.serie, m.ano);
   const semValor = !!m.serie && !!m.turno && !(Number(m.valor_parcela) > 0);
 
   async function exec<T>(fn: () => Promise<T>, ok?: string): Promise<T | undefined> {
@@ -121,6 +122,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
         </div>
       </div>
       {series.length === 0 && <div className="banner-warn"><Icon name="info" size={16} /><span>Nenhum valor cadastrado para {m.ano}. Informe o valor da parcela ao cadastrar a turma em <Link to="/gerencial/cadastros/turmas">Turmas</Link>.</span></div>}
+      {alertaIdade && <div className="banner-warn" role="status"><Icon name="info" size={16} /><span>{alertaIdade}</span></div>}
       {semValor && <div className="banner-warn"><Icon name="info" size={16} /><span>Não há valor cadastrado para {m.serie} ({m.turno}) em {m.ano}. <Link to="/gerencial/cadastros/turmas">Informar o valor na turma</Link>.</span></div>}
       <div><div className="f-lbl">Turno</div><Seg rotulo="Turno" itens={TURNOS.map((t) => ({ chave: t, label: t }))} valor={m.turno} desabilitado={travado || !podeGravar || !f.serie} bloqueados={turnosSem} onChange={(v) => void exec(() => salvar({ turno: v }))} /></div>
       <div><div className="f-lbl">Como a família confirmou</div><Seg rotulo="Origem da confirmação" itens={ORIGENS.map((t) => ({ chave: t, label: t }))} valor={m.origem} desabilitado={!podeGravar} onChange={(v) => void exec(() => salvar({ origem: v }))} /></div>

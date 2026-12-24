@@ -680,7 +680,7 @@ export async function efetivar(id, usuarioId) {
       const candidatas = (await trx('turmas').where({ ano: mat.ano, ativo: true, turno: mat.turno }).select('*')).filter((t) => chaveTxt(t.serie) === chaveTxt(mat.serie));
       if (candidatas.length === 1) {
         const t = await trx('turmas').where({ id: candidatas[0].id }).forUpdate().first(); // trava a turma: duas efetivações juntas não estouram o limite
-        const ocupadas = Number((await trx('matriculas').where({ turma_id: t.id, status: 'ativa' }).count('* as n').first()).n);
+        const ocupadas = Number((await trx('matriculas as mo').join('alunos as ao', 'ao.id', 'mo.aluno_id').whereNull('ao.excluido_em').where({ 'mo.turma_id': t.id, 'mo.status': 'ativa' }).count('* as n').first()).n);
         if (!t.limite_alunos || ocupadas < t.limite_alunos) {
           await trx('matriculas').where({ id }).update({ turma_id: t.id });
           await evento(trx, id, 'enturmada', 'Aluno enturmado automaticamente', `${t.serie} ${t.nome} (${t.turno}).`, usuarioId);

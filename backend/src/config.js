@@ -37,6 +37,20 @@ export const config = {
     sandbox: (process.env.AUTENTIQUE_SANDBOX ?? (process.env.NODE_ENV === 'production' ? 'false' : 'true')) === 'true',
     webhookSecret: process.env.AUTENTIQUE_WEBHOOK_SECRET || '',
   },
+  // Kedu (cobrança). Endereço fixo no sandbox: valores fictícios, nada é cobrado. Sem e-mail e senha, a cobrança fica desligada.
+  kedu: {
+    ambiente: 'sandbox',
+    url: 'https://sandbox-api.kedutech.com.br/graphql/',
+    // Acesso do sandbox: com e-mail e senha o sistema busca e renova o token sozinho.
+    email: (process.env.KEDU_EMAIL || '').trim(),
+    senha: process.env.KEDU_SENHA || '',
+    empresaId: Number(process.env.KEDU_EMPRESA_ID) || 0,
+    integracaoId: Number(process.env.KEDU_INTEGRACAO_ID) || 0,
+    centroCustoId: Number(process.env.KEDU_CENTRO_CUSTO_ID) || 0,
+    avisoToken: process.env.KEDU_AVISO_TOKEN || '',
+    // No sandbox só saem dados fictícios: responsáveis com e-mail @teste.invalid ou desta lista (separada por vírgula).
+    emailsPermitidos: (process.env.KEDU_EMAILS_PERMITIDOS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
+  },
   sofficePath: process.env.SOFFICE_PATH || achaSoffice(), // LibreOffice, para converter .docx em PDF antes do envio
   seed: {
     adminEmail: process.env.SEED_ADMIN_EMAIL || 'admin@csm.local',

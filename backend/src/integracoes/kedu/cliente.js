@@ -1,0 +1,54 @@
+// Conexão com a API da Kedu (GraphQL): endereço, login, tempo limite e tradução dos erros.
+import { config } from '../../config.js';
+import { HttpError } from '../../util.js';
+
+const TEMPO_LIMITE_MS = 20_000;
+let token = null; // só na memória do servidor
+let entrando = null; // login em andamento, compartilhado por quem chegar junto
+
+async function chamar(query, variables, autorizacao) {
+  let res;
+  try {
+    res = await fetch(config.kedu.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(autorizacao ? { authorization: `Bearer ${autorizacao}` } : {}) },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
+    });
+  } catch {
+    throw new HttpError(502, 'Não foi possível falar com a Kedu agora. Tente de novo em instantes.');
+  }
+  const json = await res.json().catch(() => ({}));
+  const erro = json.errors?.[0];
+  return {
+    dados: json.data,
+    semAcesso: res.status === 401 || res.status === 403 || /AUTH/i.test(erro?.extensions?.code || ''),
+    falha: erro?.message || (!res.ok || !json.data ? `erro ${res.status}` : null),
+  };
+}
+
+/** Faz o login com o e-mail e a senha do .env e guarda o token. */
+export function entrar() {
+  const { email, senha } = config.kedu;
+  if (!email || !senha) throw new HttpError(409, 'A cobrança pela Kedu não está configurada.');
+  entrando ??= (async () => {
+    const r = await chamar('mutation($l: LoginDataInput!) { token(login: $l) { token } }', { l: { email, password: senha } });
+    const novo = r.dados?.token?.token;
+    if (r.falha || !novo) throw new HttpError(502, `A Kedu não aceitou o login. Confira o e-mail e a senha do sandbox. Resposta: ${r.falha || 'sem token'}`);
+    token = novo;
+    return novo;
+  })().finally(() => { entrando = null; });
+  return entrando;
+}
+
+export async function executar(query, variables = {}) {
+  const usado = token || (await entrar());
+  let r = await chamar(query, variables, usado);
+  if (r.semAcesso) { // token vencido: entra de novo e repete uma vez (sem acesso, nada foi executado)
+    if (token === usado) token = null;
+    r = await chamar(query, variables, token || (await entrar()));
+  }
+  if (r.semAcesso) throw new HttpError(502, 'A Kedu aceitou o login, mas este usuário não tem permissão para a operação.');
+  if (r.falha) throw new HttpError(502, `A Kedu recusou a operação: ${r.falha}`);
+  return r.dados;
+}
