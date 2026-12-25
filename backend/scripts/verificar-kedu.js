@@ -1,7 +1,7 @@
 // Verifica a conexão com a Kedu e mostra os códigos para o .env. Só consulta: não cria nem altera nada.
 // Uso, na pasta backend: node scripts/verificar-kedu.js
 import { config } from '../src/config.js';
-import { entrar, ligada, listarCentrosDeCusto, listarEscolas, listarIntegracoes } from '../src/integracoes/kedu/index.js';
+import { chavesPix, entrar, ligada, listarCentrosDeCusto, listarEscolas, listarIntegracoes, regrasDaEscola, ultimasCobrancas } from '../src/integracoes/kedu/index.js';
 
 console.log(`Endereço: ${config.kedu.url}`);
 if (!ligada()) {
@@ -28,5 +28,8 @@ async function mostrar(titulo, consultar, linha) {
 await mostrar('Escolas (KEDU_EMPRESA_ID)', listarEscolas, (i) => `${i.id}  ${i.name}`);
 await mostrar('Integrações financeiras (KEDU_INTEGRACAO_ID)', listarIntegracoes, (i) => `${i.id}  ${i.description}  [${i.chargeMethodType}, ${i.environmentType}]`);
 await mostrar('Centros de custo (KEDU_CENTRO_CUSTO_ID)', listarCentrosDeCusto, (i) => `${i.id}  ${i.name}  [escola ${i.companyId ?? 'todas'}${i.garantivel ? ', com garantia' : ''}]`);
-console.log(falhas ? `\n${falhas} de 3 consultas falharam.` : '\nConexão funcionando.');
+await mostrar('Pix: chave cadastrada na integração', chavesPix, (i) => `${i.id}  ${i.pixCode ? 'SIM' : 'NÃO'}${i.id === config.kedu.integracaoId ? '  <- a que o sistema usa' : ''}`);
+await mostrar('Pix: últimas cobranças', ultimasCobrancas, (i) => `${i.id}  ${i.billingStatus}  código Pix: ${i.pixCode ? 'veio' : 'NÃO veio'}`);
+await mostrar('Juros, multa e cartão', regrasDaEscola, (i) => `escola ${i.id}  juros: ${i.interestValue ?? 'não informado'}  multa: ${i.fineValue ?? 'não informada'}  cartão: ${i.paymentLink?.chargeMethodTypes?.join(', ') || 'NÃO habilitado'}${i.paymentLink?.maxParcels ? ` (até ${i.paymentLink.maxParcels}x)` : ''}  taxa do link: ${i.paymentLink?.tax ?? 'não informada'}`);
+console.log(falhas ? `\n${falhas} de 6 consultas falharam.` : '\nConexão funcionando.');
 process.exitCode = falhas ? 1 : 0;

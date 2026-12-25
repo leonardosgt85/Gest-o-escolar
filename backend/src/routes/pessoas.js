@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { can } from '../middleware/auth.js';
-import { PESSOA_CAMPOS, PESSOA_DATAS, PESSOA_JSON, OPCOES } from '../fields.js';
-import { HttpError, cpfValido, ehData, likeSeguro, validarContato, formatarCpf, limpar, paginacao, pick, semAcento, semAcentoSql, soDigitos, wrap } from '../util.js';
+import { prepararPessoa } from '../services/cadastroService.js';
+import { HttpError, likeSeguro, paginacao, semAcento, semAcentoSql, soDigitos, wrap } from '../util.js';
 
 const router = Router();
 
@@ -41,21 +41,6 @@ router.get(
   }),
 );
 
-function preparar(body) {
-  const dados = limpar(pick(body, PESSOA_CAMPOS));
-  if (!dados.nome) throw new HttpError(400, 'Informe o nome.');
-  if (dados.cpf) {
-    if (!cpfValido(dados.cpf)) throw new HttpError(400, 'CPF inválido.');
-    dados.cpf = formatarCpf(dados.cpf);
-  }
-  validarContato(dados);
-  for (const c of PESSOA_DATAS) if (dados[c] && !ehData(dados[c])) throw new HttpError(400, 'Data inválida.');
-  if (dados.sexo && !OPCOES.sexo.includes(dados.sexo)) throw new HttpError(400, 'Sexo inválido.');
-  if (dados.estado_civil && !OPCOES.estado_civil.includes(dados.estado_civil)) throw new HttpError(400, 'Estado civil inválido.');
-  for (const j of PESSOA_JSON) if (j in (body || {})) dados[j] = JSON.stringify(body[j] ?? (j === 'ref_comerciais' ? [] : {}));
-  return dados;
-}
-
 async function checarCpf(cpf, ignorarId) {
   if (!cpf) return;
   const q = db('pessoas').where({ cpf });
@@ -67,7 +52,7 @@ router.post(
   '/',
   can('academico.pessoas', 2),
   wrap(async (req, res) => {
-    const dados = preparar(req.body);
+    const dados = prepararPessoa(req.body);
     await checarCpf(dados.cpf);
     const [novo] = await db('pessoas').insert({ ...dados, created_by: req.user.id, updated_by: req.user.id }).returning('id');
     res.status(201).json({ id: novo.id });
@@ -80,7 +65,7 @@ router.put(
   wrap(async (req, res) => {
     const atual = await db('pessoas').where({ id: req.params.id }).first();
     if (!atual) throw new HttpError(404, 'Pessoa não encontrada.');
-    const dados = preparar(req.body);
+    const dados = prepararPessoa(req.body);
     await checarCpf(dados.cpf, atual.id);
     await db('pessoas').where({ id: atual.id }).update({ ...dados, updated_by: req.user.id, updated_at: db.fn.now() });
     res.json({ ok: true });

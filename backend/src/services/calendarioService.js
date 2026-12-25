@@ -303,12 +303,9 @@ export async function fases(id) {
     .select('f.*', 't.serie', 't.nome as turma_nome', 't.turno').orderByRaw('f.turma_id nulls first, f.numero');
   return { calendario: c, fases: linhas };
 }
-/** Substitui as fases de um nível: { turma_id: null|id, fases: [{numero, nome, inicio, fim}] } */
-export async function salvarFases(id, b) {
-  const c = await obter(id);
-  const turmaId = b?.turma_id ? Number(b.turma_id) : null;
-  if (turmaId && !(await db('turmas').where({ id: turmaId }).first())) throw new HttpError(404, 'Turma não encontrada.');
-  const lista = (Array.isArray(b?.fases) ? b.fases : []).map((f) => {
+/** Confere as fases e devolve as linhas prontas para gravar (não acessa o banco). */
+export function linhasFases(c, fasesBrutas, turmaId) {
+  const lista = (Array.isArray(fasesBrutas) ? fasesBrutas : []).map((f) => {
     const numero = Number(f.numero);
     if (!Number.isInteger(numero) || numero < 1 || numero > 5) throw new HttpError(400, 'Número da fase de 1 a 5.');
     const inicio = exigeData(f.inicio, `Início da fase ${numero}`);
@@ -320,6 +317,14 @@ export async function salvarFases(id, b) {
   if (new Set(lista.map((f) => f.numero)).size !== lista.length) throw new HttpError(400, 'Número de fase repetido.');
   const ord = [...lista].sort((a, b2) => a.numero - b2.numero);
   for (let i = 1; i < ord.length; i++) if (ord[i].inicio <= ord[i - 1].inicio || (ord[i - 1].fim && ord[i].inicio <= ord[i - 1].fim)) throw new HttpError(400, `A fase ${ord[i].numero} começa antes do fim da fase ${ord[i - 1].numero}.`);
+  return lista;
+}
+/** Substitui as fases de um nível: { turma_id: null|id, fases: [{numero, nome, inicio, fim}] } */
+export async function salvarFases(id, b) {
+  const c = await obter(id);
+  const turmaId = b?.turma_id ? Number(b.turma_id) : null;
+  if (turmaId && !(await db('turmas').where({ id: turmaId }).first())) throw new HttpError(404, 'Turma não encontrada.');
+  const lista = linhasFases(c, b?.fases, turmaId);
   await db.transaction(async (trx) => {
     const q = trx('calendario_fases').where({ calendario_id: c.id });
     if (turmaId) q.where({ turma_id: turmaId }); else q.whereNull('turma_id');

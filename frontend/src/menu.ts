@@ -66,6 +66,7 @@ export const MENU: MenuModule[] = [
     rotas: ['/gerencial/cadastros'],
     items: [
       { label: 'Turmas e ano letivo', descricao: 'Abrir o ano e a matrícula, turmas por série e turno com o valor da parcela, e enturmação dos alunos.', icone: 'grupos', to: '/gerencial/cadastros/turmas', perm: 'gerencial.cadastros', permAlt: 'academico.grade' },
+      { label: 'Cupons de desconto', descricao: 'Códigos de desconto para a matrícula, com validade e limite de usos.', icone: 'cadastros', to: '/gerencial/cadastros/cupons', perm: 'academico.valores' },
       { label: 'Matriz curricular', descricao: 'Disciplinas de cada série, carga horária e dias da semana das aulas.', icone: 'diario', to: '/gerencial/cadastros/matriz', perm: 'gerencial.cadastros' },
       { label: 'Material e uniformes', descricao: 'Itens vendidos ao aluno (material didático, uniformes) e o valor de cada um por série.', icone: 'cadastros', to: '/gerencial/cadastros/itens', perm: 'gerencial.cadastros' },
       { label: 'Disciplinas e professores', descricao: 'Componentes curriculares da escola e os professores de cada um.', icone: 'cadastros', to: '/gerencial/cadastros/disciplinas', perm: 'gerencial.cadastros' },

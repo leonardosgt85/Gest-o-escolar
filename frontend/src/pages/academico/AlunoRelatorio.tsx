@@ -56,6 +56,7 @@ export default function AlunoRelatorio() {
   const alunoId = Number(sp.get('aluno')) || 0;
   const ano = Number(sp.get('ano')) || new Date().getFullYear();
   const turno = sp.get('turno') || '';
+  const todosTurnos = turno === 'todos'; // "Todos" lista todos os alunos do ano
   const turnosSel = turno ? turno.split(',').filter((t) => TURNOS.includes(t)) : [];
   const turmaId = Number(sp.get('turma')) || 0;
   const filtrando = !!(turno || turmaId);
@@ -88,7 +89,7 @@ export default function AlunoRelatorio() {
   useEffect(() => {
     if (!filtrando) { setAlunosT(null); return; }
     setAlunosT(null);
-    api.get<{ itens: AlunoTurma[] }>(`/relatorios/aluno-lista${qs({ ano, turno, turma_id: turmaId || '' })}`).then((r) => setAlunosT(r.itens)).catch(flash.erro);
+    api.get<{ itens: AlunoTurma[] }>(`/relatorios/aluno-lista${qs({ ano, turno: todosTurnos ? '' : turno, turma_id: turmaId || '' })}`).then((r) => setAlunosT(r.itens)).catch(flash.erro);
   }, [ano, turno, turmaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -103,9 +104,10 @@ export default function AlunoRelatorio() {
   };
   const escolher = (a: { id: number }) => { ir({ aluno: a.id }); setBusca(''); setLista([]); setFoco(false); };
   const turmasVis = turmas.filter((t) => !turnosSel.length || turnosSel.includes(t.turno));
-  // período: combina turnos (ex.: Matutino + Integral); nenhum marcado = todos
+  // período: combina turnos (ex.: Matutino + Integral); nada vem marcado, e "Todos" mostra o ano inteiro
   const alternarTurno = (t: string) => {
-    const novo = t === '' ? [] : turnosSel.includes(t) ? turnosSel.filter((x) => x !== t) : [...turnosSel, t];
+    if (t === 'todos') { ir({ turno: todosTurnos ? '' : 'todos' }); return; }
+    const novo = turnosSel.includes(t) ? turnosSel.filter((x) => x !== t) : [...turnosSel, t];
     const ordem = TURNOS.filter((x) => novo.includes(x));
     const manter = turmaSel && (!ordem.length || ordem.includes(turmaSel.turno));
     ir({ turno: ordem.join(','), turma: manter ? turmaId : 0 });
@@ -144,7 +146,7 @@ export default function AlunoRelatorio() {
           <div className="ar-f ar-f-turno">
             <span className="ar-f-rot" id="ar-turno-rot">Período <small className="muted" style={{ fontWeight: 400 }}>(pode marcar mais de um)</small></span>
             <div className="ar-seg" role="group" aria-labelledby="ar-turno-rot">
-              {['', ...TURNOS].map((t) => { const on = t ? turnosSel.includes(t) : !turnosSel.length; return <button key={t || 'todos'} type="button" aria-pressed={on} className={on ? 'on' : ''} onClick={() => alternarTurno(t)}>{t || 'Todos'}</button>; })}
+              {['todos', ...TURNOS].map((t) => { const on = t === 'todos' ? todosTurnos : turnosSel.includes(t); return <button key={t} type="button" aria-pressed={on} className={on ? 'on' : ''} onClick={() => alternarTurno(t)}>{t === 'todos' ? 'Todos' : t}</button>; })}
             </div>
           </div>
           <div className="ar-f ar-f-turma">
@@ -177,6 +179,7 @@ export default function AlunoRelatorio() {
         {filtrando && (
           <div className="ar-f-ativos">
             <Chip>Ano {ano}</Chip>
+            {todosTurnos && <Chip>Período: todos</Chip>}
             {turnosSel.length > 0 && <Chip>Período: {turnosSel.join(' + ')}</Chip>}
             {turmaSel && <Chip>Turma: {turmaSel.serie} {turmaSel.nome}</Chip>}
             <span className="muted">{alunosT === null ? 'Carregando…' : `${alunosVis.length} aluno(s)`}</span>

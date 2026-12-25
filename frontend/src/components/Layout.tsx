@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { MENU, modulosVisiveis } from '../menu';
 import Icon from './Icon';
+import AlertaHistorico from './AlertaHistorico';
 import MenuAjuda from './MenuAjuda';
 
 const CHAVE_COLAPSADO = 'csm.sidebar.colapsado';
@@ -171,6 +172,7 @@ export default function Layout() {
             </button>
           </div>
         </header>
+        <AlertaHistorico />
         <div className="content">
           <Outlet />
         </div>

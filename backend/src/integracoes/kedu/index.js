@@ -10,6 +10,8 @@ export { FORMAS_NA_ESCOLA, deAviso } from './conversor.js';
 export const ambiente = () => config.kedu.ambiente;
 export const ligada = () => !!(config.kedu.email && config.kedu.senha);
 
+export const pronta = () => ligada() && !!config.kedu.empresaId && !!config.kedu.integracaoId;
+
 export function exigeConfigurada() {
   if (!ligada()) throw new HttpError(409, 'A cobrança pela Kedu não está configurada.');
   if (!config.kedu.empresaId || !config.kedu.integracaoId) throw new HttpError(409, 'Faltam os códigos da escola na Kedu (KEDU_EMPRESA_ID e KEDU_INTEGRACAO_ID no .env).');

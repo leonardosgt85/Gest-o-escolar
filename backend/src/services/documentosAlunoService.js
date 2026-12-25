@@ -19,6 +19,7 @@ export const TIPOS = {
   conclusao: { nome: 'Atestado de Conclusão', arquivo: 'atestado_conclusao.docx' },
   escolaridade: { nome: 'Atestado de Escolaridade', arquivo: 'atestado_escolaridade.docx' },
   historico: { nome: 'Histórico Escolar do Ensino Fundamental' },
+  historico_medio: { nome: 'Histórico Escolar Ensino Médio' },
 };
 
 const hojeIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Cuiaba' });
@@ -77,7 +78,6 @@ export async function sugestoes(alunoId) {
     historico: {
       ...base,
       obs: '',
-      etapa_titulo: (etapaGeral(serie) || 'Ensino Fundamental').toUpperCase(),
       secretario: 'Sérgio Araújo Fleury',
       diretora: 'Valmeria Victor Fleury',
     },
@@ -177,7 +177,18 @@ export const DISCIPLINAS_PADRAO = [
   'HISTÓRIA', 'INGLÊS', 'ESPANHOL', 'LÍNGUA PORTUGUESA', 'MATEMÁTICA', 'EDUCAÇÃO FINANCEIRA',
 ];
 
-async function historicoPdf(d) {
+export const DISCIPLINAS_MEDIO = [
+  'LÍNGUA PORTUGUESA', 'ARTE', 'EDUCAÇÃO FÍSICA', 'LÍNGUA INGLESA', 'MATEMÁTICA', 'BIOLOGIA', 'FÍSICA', 'QUÍMICA',
+  'HISTÓRIA', 'GEOGRAFIA', 'FILOSOFIA', 'SOCIOLOGIA',
+];
+const COLUNAS = {
+  fundamental: { titulo: 'ENSINO FUNDAMENTAL', series: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${n}º ANO`), larguraDisciplina: 95 },
+  medio: { titulo: 'ENSINO MÉDIO', series: [1, 2, 3].map((n) => `${n}ª SÉRIE`), larguraDisciplina: 170 },
+};
+
+// Mesmo desenho para os dois níveis; mudam o título e as colunas.
+async function historicoPdf(d, nivel) {
+  const { titulo, series, larguraDisciplina } = COLUNAS[nivel];
   exige(d, [['nome', 'nome do aluno'], ['data', 'data']]);
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([595.28, 841.89]);
@@ -191,6 +202,7 @@ async function historicoPdf(d) {
   const limpa = (s) => String(s ?? '').replace(/[^ -ÿ–—]/g, '');
   const centro = (t, x, y, w, size = 7, f = reg) => {
     const s = limpa(t);
+    while (size > 4 && f.widthOfTextAtSize(s, size) > w - 2) size -= 0.2; // texto longo encolhe em vez de invadir a coluna vizinha
     const tw = f.widthOfTextAtSize(s, size);
     page.drawText(s, { x: x + (w - tw) / 2, y, size, font: f, color: preto });
   };
@@ -212,7 +224,7 @@ async function historicoPdf(d) {
   let cy = y - 12;
   for (const [t, f, s] of cab) { page.drawText(limpa(t), { x: 130, y: cy, size: s, font: f }); cy -= s + 4.5; }
   y -= 82;
-  centro(`HISTÓRICO ESCOLAR DO ${txt(d.etapa_titulo) || 'ENSINO FUNDAMENTAL'}`, L, y - 10, W, 14, bold);
+  centro(`HISTÓRICO ESCOLAR DO ${titulo}`, L, y - 10, W, 14, bold);
   y -= 22;
 
   // identificação
@@ -232,15 +244,15 @@ async function historicoPdf(d) {
   y -= 30;
 
   // notas
-  const cD = 95;
-  const cA = (W - cD) / 9;
+  const cD = larguraDisciplina;
+  const cA = (W - cD) / series.length;
   const hh = 12;
   caixa(L, y - 24, cD, 24, cinza);
   centro('DISCIPLINA', L, y - 15, cD, 7, bold);
-  for (let a = 0; a < 9; a++) {
+  for (let a = 0; a < series.length; a++) {
     const x = L + cD + a * cA;
     caixa(x, y - 12, cA, 12, cinza);
-    centro(`${a + 1}º ANO`, x, y - 9, cA, 6.5, bold);
+    centro(series[a], x, y - 9, cA, 6.5, bold);
     caixa(x, y - 24, cA / 2, 12, cinza);
     caixa(x + cA / 2, y - 24, cA / 2, 12, cinza);
     centro('NOTA', x, y - 21, cA / 2, 5.5, bold);
@@ -248,24 +260,26 @@ async function historicoPdf(d) {
   }
   y -= 24;
   const discs = (Array.isArray(d.disciplinas) ? d.disciplinas : []).filter((r) => txt(r?.nome));
-  const rh = 14.5;
+  const rh = Math.min(14.5, 246 / Math.max(discs.length, 1)); // muitas disciplinas: linhas mais baixas para caber em uma página
   for (const r of discs) {
     caixa(L, y - rh, cD, rh);
-    page.drawText(limpa(maiusc(r.nome)), { x: L + 3, y: y - 10, size: 6.8, font: reg });
-    for (let a = 0; a < 9; a++) {
+    let tam = Math.min(6.8, rh - 3);
+    while (tam > 4 && reg.widthOfTextAtSize(limpa(maiusc(r.nome)), tam) > cD - 5) tam -= 0.2;
+    page.drawText(limpa(maiusc(r.nome)), { x: L + 3, y: y - rh + 4.5, size: tam, font: reg });
+    for (let a = 0; a < series.length; a++) {
       const x = L + cD + a * cA;
       const c = r.anos?.[a] || {};
       caixa(x, y - rh, cA / 2, rh);
       caixa(x + cA / 2, y - rh, cA / 2, rh);
-      centro(txt(c.nota), x, y - 10, cA / 2, 6.5);
-      centro(txt(c.ch), x + cA / 2, y - 10, cA / 2, 6.5);
+      centro(txt(c.nota), x, y - rh + 4.5, cA / 2, 6.5);
+      centro(txt(c.ch), x + cA / 2, y - rh + 4.5, cA / 2, 6.5);
     }
     y -= rh;
   }
   const linhaAnos = (rot, vals, altura, size = 7) => {
     caixa(L, y - altura, cD, altura, cinza);
     page.drawText(limpa(rot), { x: L + 3, y: y - altura / 2 - 2.5, size: 5.8, font: bold });
-    for (let a = 0; a < 9; a++) {
+    for (let a = 0; a < series.length; a++) {
       const x = L + cD + a * cA;
       caixa(x, y - altura, cA, altura);
       centro(txt(vals?.[a]), x, y - altura / 2 - 2.5, cA, size, bold);
@@ -282,9 +296,9 @@ async function historicoPdf(d) {
   let x = L;
   rot.forEach((r, i) => { caixa(x, y - 13, cols[i], 13, cinza); centro(r, x, y - 9.5, cols[i], 6.5, bold); x += cols[i]; });
   y -= 13;
-  for (let a = 0; a < 9; a++) {
+  for (let a = 0; a < series.length; a++) {
     const t = d.trajetoria?.[a] || {};
-    const v = [`${a + 1}º ANO`, txt(t.ano), maiusc(t.estabelecimento), maiusc(t.cidade), maiusc(t.situacao)];
+    const v = [series[a], txt(t.ano), maiusc(t.estabelecimento), maiusc(t.cidade), maiusc(t.situacao)];
     x = L;
     v.forEach((s, i) => { caixa(x, y - 13, cols[i], 13); centro(s, x, y - 9.5, cols[i], 6.5); x += cols[i]; });
     y -= 13;
@@ -326,6 +340,6 @@ export async function gerar(tipo, dados) {
   let mime;
   if (tipo === 'conclusao') { buffer = atestadoConclusao(d); ext = 'docx'; mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'; }
   else if (tipo === 'escolaridade') { buffer = atestadoEscolaridade(d); ext = 'docx'; mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'; }
-  else { buffer = await historicoPdf(d); ext = 'pdf'; mime = 'application/pdf'; }
+  else { buffer = await historicoPdf(d, tipo === 'historico_medio' ? 'medio' : 'fundamental'); ext = 'pdf'; mime = 'application/pdf'; }
   return { buffer, mime, nome: `${t.nome.split(' do Ensino')[0].replace(/ /g, '_')}_${slug(d.nome)}.${ext}` };
 }

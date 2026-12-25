@@ -1,6 +1,7 @@
 // Cobranças da matrícula: gera as parcelas na Kedu, acompanha a situação e confirma a 1ª parcela sozinho.
 import crypto from 'node:crypto';
 import { db } from '../db.js';
+import { config } from '../config.js';
 import { HttpError, cpfValido, ehData, soDigitos } from '../util.js';
 import { carregar } from './documentosService.js';
 import * as kedu from '../integracoes/kedu/index.js';
@@ -46,6 +47,7 @@ export async function listar(id) {
   return {
     ligada: kedu.ligada(),
     ambiente: kedu.ambiente(),
+    cartao: config.kedu.cartao,
     situacao: p?.status || null,
     sincronizado_em: p?.sincronizado_em || null,
     parcelas: itens.map((c) => ({ id: c.id, numero: c.numero, vencimento: c.vencimento, valor: Number(c.valor), status: c.status, linha_digitavel: c.linha_digitavel, pix: c.pix, valor_pago: c.valor_pago == null ? null : Number(c.valor_pago), pago_em: c.pago_em, forma: c.forma })),
@@ -77,7 +79,7 @@ export async function gerar(id, usuarioId) {
     if (!p) throw new HttpError(400, 'Defina o responsável no passo 2.');
     kedu.exigeDadosFicticios(p);
     const falta = [[cpfValido(p.cpf), 'CPF válido'], [p.email, 'e-mail'], [p.cep, 'CEP'], [p.rua, 'rua'], [p.numero, 'número'], [p.bairro, 'bairro'], [p.cidade, 'cidade'], [p.uf, 'UF']].filter(([ok]) => !ok).map(([, n]) => n);
-    if (falta.length) throw new HttpError(400, `Complete o cadastro de ${p.nome} antes de gerar as cobranças. Falta: ${falta.join(', ')}.`);
+    if (falta.length) throw new HttpError(400, `Complete o cadastro de ${p.nome} antes de gerar as cobranças. Falta: ${falta.join(', ')}.`, { falta });
 
     let plano = await planoVivo(id);
     if (plano?.status === 'ativo') throw new HttpError(409, 'As cobranças desta matrícula já foram geradas.');
@@ -136,6 +138,43 @@ export async function sincronizar(id, usuarioId) {
       await evento(trx, id, 'parcela_desfeita', 'Pagamento da 1ª parcela desfeito', 'A Kedu informou que o pagamento não vale mais.', usuarioId);
     }
   });
+  await encerrarCartoes(plano.id, (q) => q.where({ status: 'PAID' }));
+}
+
+/* ---------- cartão ---------- */
+const ABERTAS = ['PENDING', 'OVERDUE', 'EXPIRED', 'AWAITING_REGISTRATION'];
+const semCartao = { cartao_ref: null, cartao_cobranca: null, cartao_url: null, cartao_expira: null };
+
+/** Fecha o link de cartão que sobrou aberto, para ninguém pagar duas vezes. Se falhar, a próxima consulta tenta de novo. */
+async function encerrarCartoes(planoId, filtro = (q) => q) {
+  for (const c of await filtro(db('cobrancas').where({ plano_id: planoId }).whereNotNull('cartao_ref'))) {
+    try {
+      const l = (await kedu.linksDaCobranca(c.cartao_cobranca)).find((x) => x.ref === c.cartao_ref);
+      if (l?.aberto) await kedu.cancelarLinkCartao(c.cartao_ref, 'Parcela paga por outro meio ou cancelada.');
+      await db('cobrancas').where({ id: c.id, cartao_ref: c.cartao_ref }).update(semCartao);
+    } catch (e) { console.error('cobranças: link de cartão', c.id, e.message); }
+  }
+}
+
+/** Endereço para pagar a parcela no cartão, à vista. Reaproveita o link ainda aberto. */
+export async function cartao(id, cobrancaId) {
+  if (!config.kedu.cartao) throw new HttpError(409, 'O pagamento no cartão está desligado.');
+  return comTrava(id, async () => {
+    const { plano, c } = await exigeCobranca(id, cobrancaId);
+    if (!ABERTAS.includes(c.status)) throw new HttpError(409, 'Esta parcela não está em aberto.');
+    if (c.cartao_url && new Date(c.cartao_expira) > new Date(Date.now() + 10 * 60_000)) return c.cartao_url;
+    const via = (await kedu.planoPorRef(plano.ref_id))?.cobrancas.find((x) => x.ref === c.ref_id);
+    if (!via || !ABERTAS.includes(via.status)) throw new HttpError(409, 'Esta parcela não está mais em aberto. Atualize a página.');
+    const valido = (l) => l.aberto && /^https:\/\//.test(l.url || '') && new Date(l.expira) > new Date(Date.now() + 10 * 60_000);
+    let link = (await kedu.linksDaCobranca(via.codigo)).find(valido);
+    if (!link) {
+      if (!(await kedu.criarLinkCartao({ codigo: via.codigo, expira: `${somaDias(hoje(), 3)}T03:00:00.000Z` }))) throw new HttpError(502, 'A Kedu não criou o link do cartão.');
+      link = (await kedu.linksDaCobranca(via.codigo)).find(valido);
+    }
+    if (!link) throw new HttpError(502, 'A Kedu criou o link do cartão, mas não devolveu o endereço.');
+    await db('cobrancas').where({ id: c.id }).update({ cartao_ref: link.ref, cartao_cobranca: via.codigo, cartao_url: link.url, cartao_expira: link.expira });
+    return link.url;
+  });
 }
 
 export async function cancelar(id, motivo, usuarioId) {
@@ -160,6 +199,7 @@ export async function cancelar(id, motivo, usuarioId) {
     if ((await db('matriculas').where({ id }).first()).status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada: as cobranças não podem ser canceladas por aqui.');
     if (await db('cobrancas').where({ plano_id: plano.id }).whereIn('status', ['PAID', 'PARTIALLY_PAID']).first()) throw new HttpError(409, 'Há parcela paga. Trate o estorno com a Kedu antes de cancelar.');
     const r = await kedu.cancelarPlano(plano.ref_id, texto.slice(0, 200));
+    await encerrarCartoes(plano.id);
     if (r.falhas) { await sincronizar(id, usuarioId); throw new HttpError(502, `A Kedu não cancelou ${r.falhas} de ${r.total} parcelas. Confira a lista e tente de novo.`); }
     await db.transaction(async (trx) => {
       await trx('cobranca_planos').where({ id: plano.id }).update({ status: 'cancelado' });
@@ -189,6 +229,29 @@ export async function recebidoNaEscola(id, cobrancaId, b, usuarioId) {
     await evento(db, id, 'recebido_escola', `Parcela ${c.numero} recebida na escola`, nota.slice(0, 300), usuarioId);
   });
   await sincronizar(id, usuarioId);
+}
+
+/* ---------- link da família ---------- */
+/** 1ª parcela, do jeito que a família pode ver. Só existe depois do contrato assinado. */
+export async function paraFamilia(id) {
+  if (!kedu.pronta()) return null;
+  const p = await planoVivo(id);
+  const c = p?.status === 'ativo' ? await db('cobrancas').where({ plano_id: p.id, numero: 1 }).first() : null;
+  return {
+    teste: kedu.ambiente() !== 'producao', cartao: config.kedu.cartao,
+    parcela: c ? { valor: Number(c.valor), vencimento: c.vencimento, aberta: ABERTAS.includes(c.status), registrando: c.status === 'AWAITING_REGISTRATION', pix: c.pix, linha_digitavel: c.linha_digitavel } : null,
+  };
+}
+export async function primeiraParcela(id) {
+  const plano = await exigePlano(id);
+  return (await db('cobrancas').where({ plano_id: plano.id, numero: 1 }).first()).id;
+}
+/** Consulta a Kedu no máximo uma vez a cada 10 segundos, por mais telas que a família abra. */
+export async function atualizarParaFamilia(id) {
+  const p = await planoVivo(id);
+  if (p?.status !== 'ativo' || p.ambiente !== kedu.ambiente() || !kedu.ligada()) return;
+  if (p.sincronizado_em && Date.now() - new Date(p.sincronizado_em) < 10_000) return;
+  await sincronizar(id, null);
 }
 
 /* ---------- avisos (webhook) ---------- */

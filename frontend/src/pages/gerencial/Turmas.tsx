@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, qs } from '../../api';
 import { ACESSO, useAuth } from '../../auth';
+import { ACEITA, enviarCalendario } from '../academico/ImportarCalendario';
 import { Alert, Crumbs, DataTable, Modal, useFlash, useConfirmar, useLimpaErro } from '../../components/ui';
 
 type Flash = ReturnType<typeof useFlash>;
@@ -186,7 +187,11 @@ const dia10 = (v: string | null) => (v ? v.slice(0, 10) : '');
 // Ano letivo: matrícula aberta, datas, plano de parcelas e cópia das turmas e valores de outro ano.
 function PlanoAno({ ano, onCopiado, onMsg }: { ano: string; onCopiado: () => void; onMsg: Flash }) {
   const { can } = useAuth();
+  const nav = useNavigate();
   const podePlano = can('academico.valores', ACESSO.manutencao);
+  const podeCal = can('academico.calendario', ACESSO.manutencao);
+  const [calendario, setCalendario] = useState<File | null>(null);
+  const [criando, setCriando] = useState(false);
   const [anos, setAnos] = useState<Letivo[] | null>(null);
   const [f, setF] = useState({ ativo: false, abertura: '', encerramento: '', divulgacao: '', parcelas: '', dia: '' });
   const [copia, setCopia] = useState({ de: '', reajuste: '0' });
@@ -199,7 +204,15 @@ function PlanoAno({ ano, onCopiado, onMsg }: { ano: string; onCopiado: () => voi
     if (letivo) setF({ ativo: letivo.ativo, abertura: dia10(letivo.abertura), encerramento: dia10(letivo.encerramento), divulgacao: dia10(letivo.divulgacao_valores), parcelas: String(letivo.parcelas), dia: String(letivo.dia_vencimento) });
   }, [letivo]);
   async function criar() {
-    try { await api.post('/matriculas/anos-letivos', { ano: Number(ano) }); onMsg.ok(`Ano letivo ${ano} criado. Defina as datas e abra a matrícula.`); await recarregar(); } catch (e) { onMsg.erro(e); }
+    setCriando(true);
+    try {
+      await api.post('/matriculas/anos-letivos', { ano: Number(ano) });
+      if (calendario) {
+        // o ano já existe: se o envio do arquivo falhar, dá para enviar de novo na tela do calendário
+        try { await enviarCalendario(ano, calendario); nav(`/academico/calendario?ano=${ano}`); return; } catch (e) { onMsg.erro(new Error(`Ano letivo ${ano} criado, mas o calendário não foi enviado: ${(e as Error).message} Envie de novo em Pedagógico > Calendário Escolar.`)); }
+      } else onMsg.ok(`Ano letivo ${ano} criado. Defina as datas e abra a matrícula.`);
+      await recarregar();
+    } catch (e) { onMsg.erro(e); } finally { setCriando(false); }
   }
   async function salvar() {
     try {
@@ -221,7 +234,9 @@ function PlanoAno({ ano, onCopiado, onMsg }: { ano: string; onCopiado: () => voi
         {anos && !letivo && <span className="badge warn" style={{ marginLeft: 8 }}>Ano não criado</span>}
       </summary>
       {podePlano && anos && !letivo && (
-        <div style={{ marginTop: 10 }}><p className="muted" style={{ margin: '0 0 8px' }}>O ano {ano} ainda não existe como ano letivo; sem ele não dá para abrir matrículas.</p><button className="btn btn-green" onClick={() => void criar()}>Criar ano letivo {ano}</button></div>
+        <div style={{ marginTop: 10 }}><p className="muted" style={{ margin: '0 0 8px' }}>O ano {ano} ainda não existe como ano letivo; sem ele não dá para abrir matrículas.</p>
+          {podeCal && <div className="field" style={{ maxWidth: 460, marginBottom: 10 }}><label htmlFor="al-cal">Calendário da SEDUC (opcional)</label><input id="al-cal" className="input" type="file" accept={ACEITA} onChange={(e) => setCalendario(e.target.files?.[0] || null)} /><div className="hint">PDF ou foto. A IA organiza as datas e você confere na tela seguinte. Pode enviar ou atualizar depois.</div></div>}
+          <button className="btn btn-green" disabled={criando} onClick={() => void criar()}>{criando ? 'Criando…' : `Criar ano letivo ${ano}`}</button></div>
       )}
       {podePlano && letivo && (
         <>
@@ -235,6 +250,7 @@ function PlanoAno({ ano, onCopiado, onMsg }: { ano: string; onCopiado: () => voi
             {campo('pl-par', 'Parcelas', <input id="pl-par" className="input" style={{ width: 90 }} inputMode="numeric" value={f.parcelas} onChange={(e) => setF({ ...f, parcelas: e.target.value })} />)}
             {campo('pl-dia', 'Vencimento (dia)', <input id="pl-dia" className="input" style={{ width: 90 }} inputMode="numeric" value={f.dia} onChange={(e) => setF({ ...f, dia: e.target.value })} />)}
             <button className="btn btn-primary" onClick={() => void salvar()}>Salvar ano letivo</button>
+            <button className="btn" onClick={() => nav(`/academico/calendario?ano=${ano}`)}>Calendário escolar</button>
           </div>
           <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>Parcelas e vencimento valem para as matrículas iniciadas depois. A lei pede divulgar valores e vagas com 45 dias de antecedência.</p>
         </>

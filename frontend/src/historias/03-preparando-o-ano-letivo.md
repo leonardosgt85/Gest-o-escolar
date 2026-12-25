@@ -12,8 +12,8 @@ Tudo acontece em **Estrutura da escola › Turmas e ano letivo**.
    A tela abre no ano atual, mostrando as turmas dele. O campo **Ano letivo** fica no alto, ao lado de **Enturmar alunos**. Ele serve para trocar de ano e **também para criar um ano novo**. O botão verde **Nova** cria turma, não ano.
    ![Tela Turmas e ano letivo em 2026, com o campo Ano letivo marcado](/historias/cap3/0-campo-ano.jpg)
 2. Digite o ano novo e crie
-   Apague o que está no campo e digite **2027**. Como esse ano ainda não existe, aparecem o aviso "Ano não criado" e o botão **Criar ano letivo 2027**, que só surge nesse momento. Clique nele.
-   ![Campo com 2027 e o botão Criar ano letivo 2027 marcados](/historias/cap3/1-criar.jpg)
+   Apague o que está no campo e digite **2027**. Como esse ano ainda não existe, aparecem o aviso "Ano não criado" e o botão **Criar ano letivo 2027**, que só surge nesse momento. Se já tiver o **Calendário da SEDUC**, escolha o arquivo antes; ele é opcional. Depois clique no botão verde.
+   ![Campo com 2027, o envio do calendário e o botão Criar ano letivo 2027 marcados](/historias/cap3/1-criar.jpg)
 3. Abra a matrícula
    Marque **Matrícula aberta**, preencha as datas, o número de parcelas e o dia do vencimento. Depois clique em **Salvar ano letivo**.
    ![Caixa Matrícula aberta e botão Salvar ano letivo marcados](/historias/cap3/2-abrir.jpg)
@@ -25,6 +25,16 @@ Tudo acontece em **Estrutura da escola › Turmas e ano letivo**.
    ![Aviso de turmas copiadas e a lista de turmas de 2027](/historias/cap3/4-turmas.jpg)
 
 > Pronto! A secretaria já pode começar as matrículas de 2027.
+
+## O calendário da SEDUC
+
+O calendário define os dias letivos de todas as disciplinas. Se você enviou o arquivo ao criar o ano, a conferência abre em seguida. Se ficou para depois, vá em **Pedagógico › Calendário Escolar** e clique em **Enviar calendário**.
+
+![Conferência do calendário, com o documento ao lado e a conta de 211 dias letivos marcada](/historias/cap3/5-calendario.jpg)
+
+O sistema lê o documento e organiza as datas. Compare com o original, corrija o que for preciso e clique em **Gravar calendário**. Nada vale antes disso. Se a conta de dias letivos não bater com o documento, um aviso mostra a diferença.
+
+A SEDUC mudou alguma data? Clique em **Enviar versão atualizada**. Os arquivos antigos continuam em **Arquivos guardados**.
 
 ## O que precisa existir para matricular
 

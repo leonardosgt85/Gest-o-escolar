@@ -42,7 +42,7 @@ export async function dados(ctx, alunoId, ano) {
     matriculas: mats.map((m) => ({ ano: m.ano, tipo: TIPO[m.tipo] || m.tipo, serie: m.serie, turno: m.turno, status: m.status, statusRotulo: STATUS[m.status] || m.status, docs: docsDe(m.id), assinatura: m.status === 'ativa' || m.status === 'concluida' ? (m.assinatura_modo === 'manual' ? 'Assinatura manual' : 'Assinado (Autentique)') : '—' })),
     responsaveis: (await Promise.all([pessoa(aluno.pai_id, 'Pai'), pessoa(aluno.mae_id, 'Mãe'), pessoa(aluno.resp_pedagogico_id, 'Responsável pedagógico')])).filter(Boolean),
     assinados: mat ? docsDe(mat.id) : [],
-    documentos: mat ? DOCS_ALUNO.map(([k, rot]) => { const a = anexos.filter((x) => x.chave === k).pop(); return { chave: k, rotulo: rot, ok: !!mat.docs_entregues?.[k], arquivo: a ? { id: a.id, matricula_id: mat.id, nome: a.arquivo } : null }; }) : [],
+    documentos: mat ? DOCS_ALUNO.map(([k, rot]) => { const a = anexos.filter((x) => x.chave === k).pop(); const disp = !a && mat.docs_dispensas?.[k]; return { chave: k, rotulo: disp ? `${rot} (dispensado)` : rot, ok: !!a || !!disp || !!mat.docs_entregues?.[k], arquivo: a ? { id: a.id, matricula_id: mat.id, nome: a.arquivo } : null }; }) : [],
     notas: null, frequencia: null, material: null,
     mensalidades: { disponivel: false },
     pendencias: [],

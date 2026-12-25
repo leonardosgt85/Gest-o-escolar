@@ -4,15 +4,16 @@ export type Kind = 'ok' | 'warn' | 'info' | 'mute' | 'danger';
 
 export interface MatriculaResumo {
   id: number; ano: number; tipo: string; status: string; passo: number; serie: string | null; turno: string | null;
-  assinatura_modo: 'autentique' | 'manual'; efetivada_em: string | null;
+  assinatura_modo: 'autentique' | 'manual'; efetivada_em: string | null; suspensao?: boolean;
 }
 
 export const EM_ANDAMENTO = ['pre_matricula', 'aguardando_documentos', 'aguardando_assinatura', 'aguardando_parcela'];
 export const emAndamento = (status: string) => EM_ANDAMENTO.includes(status);
 
 // Rótulo e cor da situação (matrícula efetivada vira "Em curso"/"Encerrada" conforme o ano).
-export function situacao(m: { ano: number; status: string; passo?: number | null }): { label: string; kind: Kind } {
+export function situacao(m: { ano: number; status: string; passo?: number | null; suspensao?: unknown }): { label: string; kind: Kind } {
   const anoAtual = new Date().getFullYear();
+  if (m.suspensao && m.status !== 'ativa') return { label: 'Suspensa', kind: 'danger' };
   switch (m.status) {
     case 'ativa': return m.ano < anoAtual ? { label: 'Encerrada', kind: 'mute' } : m.ano === anoAtual ? { label: 'Em curso', kind: 'info' } : { label: 'Matriculado', kind: 'ok' };
     case 'nao_renovou': return { label: 'Não renovou', kind: 'mute' };
@@ -80,6 +81,7 @@ export interface Estado {
     origem: string | null; responsavel_chave: string | null; parcelas: number | null; dia_vencimento: number | null; valor_parcela: number | null;
     desconto_percentual: number; desconto_motivo: string | null; assinatura_modo: 'autentique' | 'manual'; canal: 'email' | 'whatsapp' | 'sms' | null;
     conferido_em: string | null; parcela1_confirmada_em: string | null; efetivada_em: string | null;
+    suspensao: { motivo: string; por: string; em: string; email?: string | null; avisado_em?: string; erro?: string | null } | null;
   };
   aluno: { id: number; nome: string; nascimento: string; liberado: boolean };
   letivo: { ano: number; abertura: string | null; encerramento: string | null; divulgacao_valores: string | null };
@@ -88,8 +90,8 @@ export interface Estado {
   contatos: { emails: { valor: string; rotulo: string; nome: string }[]; celulares: { e164: string; valor: string; rotulo: string; nome: string }[] };
   opcoes: { chave: string; chaves: string[]; rotulo: string; nome: string; cpf: string | null; email: string | null; celular: string | null }[];
   ficha_medica: FichaMedica;
-  docs_aluno: { chave: string; rotulo: string; ok: boolean; arquivo: { id: number; nome: string; mime: string; enviado_em: string } | null }[];
-  exige_upload: boolean;
+  docs_aluno: { chave: string; rotulo: string; ok: boolean; dispensa: { motivo: string; por: string; em: string } | null; arquivo: { id: number; nome: string; mime: string; enviado_em: string; de_ano: number | null } | null }[];
+  historico: { exige: boolean; pendente: boolean; anos: number; conferido_por: string[]; em_conferencia: boolean; reconferencia: { por: string; em: string } | null; ok: boolean };
   portal: { ativo: boolean; expira_em: string | null; enviado_em: string | null; enviado_para: string | null; acesso_em: string | null; dados_confirmados_em: string | null };
   documentos: { id: number; chave: string; versao: string; nome: string; arquivo: string; sha256: string; created_at: string }[];
   assinaturas: { id: number; chave: string; status: string; provedor: string; canal: string | null; link: string | null; enviado_em: string | null; visualizado_em: string | null; assinado_em: string | null; signatario_nome: string | null; signatario_contato: string | null }[];

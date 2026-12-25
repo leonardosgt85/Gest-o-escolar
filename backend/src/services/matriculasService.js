@@ -1,5 +1,6 @@
 // Regras da matrícula por ano letivo: passos, documentos, assinatura (Autentique ou manual) e efetivação.
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import PizZip from 'pizzip';
 import { db } from '../db.js';
 import { HttpError, emailValido, formatarCpf } from '../util.js';
@@ -23,8 +24,8 @@ const STATUS_POR_PASSO = ['pre_matricula', 'pre_matricula', 'aguardando_document
 export const CANAIS = ['email', 'whatsapp', 'sms'];
 const CAMPOS_BLOQUEIAM = ['serie', 'turno', 'responsavel_chave', 'parcelas', 'dia_vencimento', 'valor_parcela', 'desconto_percentual'];
 
-// Rematrícula/retorno: os documentos do aluno são confirmados por UPLOAD (não por clique). Matrícula nova mantém o clique.
-export const exigeUpload = (m) => m.tipo !== 'nova';
+/** "matrícula" para aluno novo, "rematrícula" para quem já é da escola. */
+export const nomeDoTipo = (m) => (m.tipo === 'nova' ? 'matrícula' : 'rematrícula');
 
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const agora = () => new Date();
@@ -36,6 +37,36 @@ export async function evento(trx, matriculaId, tipo, titulo, detalhe, usuarioId)
 // Com cobranças emitidas, o contrato não pode mudar por baixo delas.
 async function exigeSemCobranca(id, acao) {
   if (await db('cobranca_planos').where({ matricula_id: id }).whereNot({ status: 'cancelado' }).first()) throw new HttpError(409, `Há cobranças emitidas na Kedu. Cancele as cobranças antes de ${acao}.`);
+}
+
+// Histórico escolar anexado passa por duas conferências: quem sobe confere os dados; quem valida a matrícula reconfere.
+// Sem nenhum ano registrado (a IA não reconheceu, ou ninguém leu ainda), a matrícula segue e o histórico vira pendência com alerta para todos.
+async function situacaoHistorico(m) {
+  const anexo = await db('matricula_documentos').where({ matricula_id: m.id, chave: 'historico', versao: 'anexo' }).whereNull('origem_ano').first('id'); // o que veio de outro ano já foi tratado lá
+  const [anos, aberta] = await Promise.all([
+    db('historico_anos as h').leftJoin('usuarios as u', 'u.id', 'h.conferido_por').where({ aluno_id: m.aluno_id }).select('u.nome_completo as por'),
+    db('historico_leituras').where({ aluno_id: m.aluno_id }).whereIn('status', ['lendo', 'rascunho']).first('id'),
+  ]);
+  const reconferido = !!m.historico_reconferencia;
+  const marcada = m.status === 'ativa' && !!(await db('matricula_eventos').where({ matricula_id: m.id, tipo: 'historico_pendente' }).first('id'));
+  const pendente = !!anexo && !reconferido && !anos.length && !aberta && (m.status !== 'ativa' || marcada);
+  const exige = !!anexo && (m.status !== 'ativa' || (marcada && !reconferido && !anos.length));
+  return { exige, pendente, anos: anos.length, conferido_por: [...new Set(anos.map((a) => a.por).filter(Boolean))], em_conferencia: !!aberta, reconferencia: m.historico_reconferencia || null, ok: !exige || pendente || (!aberta && reconferido) };
+}
+/** Mudou o histórico: a reconferência das matrículas ainda não efetivadas deixa de valer. */
+export const limparReconferencia = (trx, alunoId) => trx('matriculas').where({ aluno_id: alunoId }).whereNot({ status: 'ativa' }).whereNotNull('historico_reconferencia').update({ historico_reconferencia: null, updated_at: agora() });
+
+export async function reconferirHistorico(id, usuario) {
+  const m = await obter(id);
+  if (['cancelada', 'transferida'].includes(m.status)) throw new HttpError(409, 'Esta matrícula não está mais em andamento.');
+  await db.transaction(async (trx) => {
+    await trx('alunos').where({ id: m.aluno_id }).forUpdate().first('id');
+    const h = await situacaoHistorico(m);
+    if (!h.exige) throw new HttpError(409, 'Não há histórico anexado nesta matrícula.');
+    if (h.em_conferencia) throw new HttpError(409, 'Termine a primeira conferência do histórico antes de reconferir.');
+    await trx('matriculas').where({ id }).update({ historico_reconferencia: JSON.stringify({ por: usuario.nome_completo, usuario_id: usuario.id, em: agora().toISOString(), anos: h.anos }), updated_at: agora() });
+    await evento(trx, id, 'historico_reconferido', 'Histórico escolar reconferido', h.anos ? `${h.anos} ${h.anos === 1 ? 'ano conferido' : 'anos conferidos'}.` : 'Documento sem notas para registrar.', usuario.id);
+  });
 }
 
 async function obter(id, trx = db) {
@@ -64,7 +95,7 @@ export async function historicoDoAluno(alunoId) {
     },
     matriculas: itens.map((m) => ({
       id: m.id, ano: m.ano, tipo: m.tipo, status: m.status, passo: m.passo, serie: m.serie, turno: m.turno,
-      assinatura_modo: m.assinatura_modo, efetivada_em: m.efetivada_em,
+      assinatura_modo: m.assinatura_modo, efetivada_em: m.efetivada_em, suspensao: !!m.suspensao,
     })),
     abertos,
     anos: anos.filter((a) => a.ativo).map((a) => ({ ano: a.ano, abertura: a.abertura, encerramento: a.encerramento, divulgacao_valores: a.divulgacao_valores })),
@@ -102,8 +133,39 @@ export async function iniciar(alunoId, ano, usuarioId, statusInicial, tipoEscolh
       })
       .returning('*');
     await evento(trx, m.id, statusInicial === 'nao_renovou' ? 'nao_renovou' : 'iniciada', statusInicial === 'nao_renovou' ? 'Família informou que não vai renovar' : `${tipo === 'nova' ? 'Matrícula' : 'Rematrícula'} ${ano} iniciada`, null, usuarioId);
+    if (m.status !== 'nao_renovou') await puxarDocumentos(trx, m.id, usuarioId);
     return m;
   });
+}
+
+/**
+ * Rematrícula e retorno aproveitam os documentos do aluno da matrícula anterior mais recente que os tiver.
+ * Pode ser chamada de novo: só completa o que falta. O que a secretaria removeu ou dispensou não volta sozinho.
+ */
+export async function puxarDocumentos(trx, id, usuarioId) {
+  const m = await trx('matriculas').where({ id }).forUpdate().first();
+  if (m.tipo === 'nova' || !['pre_matricula', 'aguardando_documentos', 'aguardando_assinatura', 'aguardando_parcela'].includes(m.status)) return;
+  const tem = new Set((await trx('matricula_documentos').where({ matricula_id: id, versao: 'anexo' }).select('chave')).map((d) => d.chave));
+  const faltam = DOCS_ALUNO.filter(([k]) => !tem.has(k) && !m.docs_dispensas?.[k] && m.docs_entregues?.[k] !== false).map(([k]) => k);
+  if (!faltam.length) return;
+  const achados = await trx('matricula_documentos as d').join('matriculas as x', 'x.id', 'd.matricula_id')
+    .where({ 'x.aluno_id': m.aluno_id, 'd.versao': 'anexo' }).where('x.ano', '<', m.ano).whereIn('d.chave', faltam)
+    // o documento com foto é da pessoa que assina: só serve se o responsável for o mesmo
+    .where((q) => q.whereNot('d.chave', 'doc_responsavel').orWhere('x.responsavel_id', m.responsavel_id ?? 0))
+    .distinctOn('d.chave').orderBy(['d.chave', { column: 'x.ano', order: 'desc' }, { column: 'd.id', order: 'desc' }])
+    .select('d.id', 'd.chave', 'd.nome', trx.raw('coalesce(d.origem_ano, x.ano) as ano'));
+  if (!achados.length) return;
+  for (const d of achados) {
+    await trx.raw(`insert into matricula_documentos (matricula_id, chave, versao, nome, arquivo, mime, conteudo, sha256, created_at, created_by, origem_ano)
+      select ?, chave, versao, nome, arquivo, mime, conteudo, sha256, created_at, created_by, ? from matricula_documentos where id = ?`, [id, d.ano, d.id]);
+  }
+  await trx('matriculas').where({ id }).update({ docs_entregues: JSON.stringify({ ...(m.docs_entregues || {}), ...Object.fromEntries(achados.map((d) => [d.chave, true])) }), updated_at: agora() });
+  await evento(trx, id, 'documentos_reaproveitados', 'Documentos aproveitados de matrícula anterior', `${achados.map((d) => `${d.nome} (${d.ano})`).join(', ')}.`, usuarioId);
+}
+/** Tira os aproveitados que deixaram de servir (matrícula virou nova, ou mudou o responsável que assina). */
+async function soltarDocumentos(trx, id, chaves) {
+  const fora = await trx('matricula_documentos').where({ matricula_id: id, versao: 'anexo' }).whereNotNull('origem_ano').modify((q) => { if (chaves) q.whereIn('chave', chaves); }).del().returning('chave');
+  for (const { chave } of fora) await trx('matriculas').where({ id }).update({ docs_entregues: trx.raw('docs_entregues - ?::text', [chave]) });
 }
 
 /** Exclui uma matrícula que começou e não terminou (nada de efetivada/encerrada nem com documento já assinado). */
@@ -126,6 +188,7 @@ export async function reabrir(matriculaId, usuarioId) {
   await db.transaction(async (trx) => {
     await trx('matriculas').where({ id: m.id }).update({ status: 'pre_matricula', updated_at: agora() });
     await evento(trx, m.id, 'reaberta', 'Matrícula reaberta', null, usuarioId);
+    await puxarDocumentos(trx, m.id, usuarioId);
   });
 }
 
@@ -141,7 +204,7 @@ export async function estado(id) {
   const [aluno, letivo, docs, assin, evs] = await Promise.all([
     db('alunos').where({ id: m.aluno_id }).first(),
     db('anos_letivos').where({ ano: m.ano }).first(),
-    db('matricula_documentos').where({ matricula_id: id }).select('id', 'chave', 'versao', 'nome', 'arquivo', 'mime', 'sha256', 'created_at').orderBy('id'),
+    db('matricula_documentos').where({ matricula_id: id }).select('id', 'chave', 'versao', 'nome', 'arquivo', 'mime', 'sha256', 'created_at', 'origem_ano').orderBy('id'),
     db('assinaturas').where({ matricula_id: id }).orderBy('id'),
     db('matricula_eventos as e').leftJoin('usuarios as u', 'u.id', 'e.usuario_id').where('e.matricula_id', id).orderBy([{ column: 'e.ocorrido_em' }, { column: 'e.id' }]).select('e.*', 'u.nome_completo as usuario'),
   ]);
@@ -166,9 +229,9 @@ export async function estado(id) {
   const manualAnexado = CHAVES.every((c) => anexos[c]);
   const manualCompleto = manualAnexado && !!m.conferido_em;
   const assinado = m.assinatura_modo === 'manual' ? manualCompleto : autentiqueCompleto;
-  const upload = exigeUpload(m);
   const anexosAluno = Object.fromEntries(DOCS_ALUNO.map(([k]) => [k, docs.filter((d) => d.chave === k && d.versao === 'anexo').pop() || null]));
-  const okDoc = (k) => !!m.docs_entregues?.[k]; // marcado pela secretaria ou anexado (anexar marca)
+  // vale o arquivo anexado ou a dispensa justificada; nas já efetivadas, vale o que estava marcado na época
+  const okDoc = (k) => !!anexosAluno[k] || !!m.docs_dispensas?.[k] || (!!m.efetivada_em && !!m.docs_entregues?.[k]);
   const entregues = DOCS_ALUNO.filter(([k]) => okDoc(k)).length;
   const efetivada = m.status === 'ativa';
   // ficha médica: sem ficha neste ano, sugere a última preenchida do aluno (rematrícula) para conferir
@@ -180,9 +243,9 @@ export async function estado(id) {
     return vers ? docs.filter((d) => vers.includes(d.versao)).map((d) => ({ id: d.id, nome: d.nome, versao: d.versao })) : [];
   };
 
+  const historico = await situacaoHistorico(m);
   return {
     matricula: (({ portal_token_hash: _h, portal_token_enc: _e, ...resto }) => ({ ...resto, desconto_percentual: Number(resto.desconto_percentual) }))(m),
-    exige_upload: upload,
     portal: {
       ativo: !!m.portal_token_hash && (!m.portal_expira_em || new Date(m.portal_expira_em) > new Date()),
       expira_em: m.portal_expira_em, enviado_em: m.portal_enviado_em, enviado_para: m.portal_enviado_para,
@@ -199,7 +262,7 @@ export async function estado(id) {
       anterior: fichaAnt ? { ano: fichaAnt.ano, dados: fichaAnt.ficha_medica } : null,
       cadastro: { tipo_sanguineo: aluno.tipo_sanguineo || null },
     },
-    docs_aluno: DOCS_ALUNO.map(([chave, rotulo]) => ({ chave, rotulo, ok: okDoc(chave), arquivo: anexosAluno[chave] ? { id: anexosAluno[chave].id, nome: anexosAluno[chave].arquivo, mime: anexosAluno[chave].mime, enviado_em: anexosAluno[chave].created_at } : null })),
+    docs_aluno: DOCS_ALUNO.map(([chave, rotulo]) => ({ chave, rotulo, ok: okDoc(chave), dispensa: anexosAluno[chave] ? null : m.docs_dispensas?.[chave] || null, arquivo: anexosAluno[chave] ? { id: anexosAluno[chave].id, nome: anexosAluno[chave].arquivo, mime: anexosAluno[chave].mime, enviado_em: anexosAluno[chave].created_at, de_ano: anexosAluno[chave].origem_ano } : null })),
     documentos: docs,
     assinaturas: atuais.map((a) => ({
       id: a.id, chave: a.chave, status: a.status, provedor: a.provedor, canal: a.canal, link: a.link,
@@ -208,11 +271,12 @@ export async function estado(id) {
     })),
     anexos: Object.fromEntries(CHAVES.map((c) => [c, anexos[c] ? { id: anexos[c].id, arquivo: anexos[c].arquivo } : null])),
     eventos: evs.map((e) => ({ id: e.id, tipo: e.tipo, titulo: e.titulo, detalhe: e.detalhe, ocorrido_em: e.ocorrido_em, usuario: e.usuario, documentos: docsDoEvento(e.tipo) })),
+    historico,
     checks: {
       assinado, enviado: vivas.length > 0, manual_anexado: manualAnexado, manual_conferido: !!m.conferido_em,
       docs_entregues: entregues, docs_total: DOCS_ALUNO.length, parcela: !!m.parcela1_confirmada_em, ficha: !!m.ficha_medica,
       cobranca: !!(await db('cobranca_planos').where({ matricula_id: id }).whereNot({ status: 'cancelado' }).first()),
-      pode_efetivar: !efetivada && assinado && entregues === DOCS_ALUNO.length && !!m.ficha_medica && !!m.parcela1_confirmada_em,
+      pode_efetivar: !efetivada && !m.suspensao && assinado && entregues === DOCS_ALUNO.length && historico.ok && !!m.ficha_medica && !!m.parcela1_confirmada_em,
     },
     driver: autentique.modo(),
   };
@@ -281,10 +345,7 @@ export async function atualizar(id, body, usuarioId) {
     up.desconto_percentual = n;
   }
   if ('docs_entregues' in body) {
-    // só os documentos enviados são alterados; os demais ficam como estão (cliques seguidos não se sobrescrevem)
-    const d = {};
-    for (const [k] of DOCS_ALUNO) if (body.docs_entregues && k in body.docs_entregues) d[k] = !!body.docs_entregues[k];
-    if (Object.keys(d).length) up.docs_delta = d;
+    throw new HttpError(400, 'Anexe o arquivo do documento ou registre a dispensa com o motivo.');
   }
   if ('responsavel_chave' in body) {
     const { responsaveis } = await carregar(m.aluno_id);
@@ -329,11 +390,12 @@ export async function atualizar(id, body, usuarioId) {
     }
     up.valor_parcela = serie && turno ? await precoDe(m.ano, serie, turno) : null;
   }
-  const { docs_delta: delta, ...cols } = up;
   await db.transaction(async (trx) => {
-    // o JSON é mesclado no próprio banco, então duas gravações simultâneas não perdem marcações uma da outra
-    const extra = delta ? { docs_entregues: trx.raw("coalesce(docs_entregues, '{}'::jsonb) || ?::jsonb", [JSON.stringify(delta)]) } : {};
-    await trx('matriculas').where({ id }).update({ ...cols, ...extra, updated_at: agora() });
+    await trx('matriculas').where({ id }).update({ ...up, updated_at: agora() });
+    if (up.tipo === 'nova') return soltarDocumentos(trx, id);
+    const outroResp = up.responsavel_id && up.responsavel_id !== m.responsavel_id;
+    if (outroResp) await soltarDocumentos(trx, id, ['doc_responsavel']);
+    if (up.tipo || outroResp) await puxarDocumentos(trx, id, usuarioId);
   });
 }
 
@@ -350,6 +412,11 @@ export async function avancar(id, usuarioId) {
     if (!m.responsavel_id) throw new HttpError(400, 'Escolha quem assina em nome da família.');
     if (!(Number(m.valor_parcela) > 0)) throw new HttpError(400, `Não há valor cadastrado para ${m.serie} (${m.turno}) em ${m.ano}. Informe o valor na turma (Estrutura da escola > Turmas e ano letivo).`);
     if (!m.parcelas || !m.dia_vencimento) throw new HttpError(400, 'Preencha parcelas e vencimento.');
+    await db.transaction((trx) => puxarDocumentos(trx, id, usuarioId)); // rematrículas que já estavam em andamento
+  }
+  if (de === 3) {
+    const faltam = e.docs_aluno.filter((d) => !d.ok).map((d) => d.rotulo);
+    if (faltam.length) throw new HttpError(409, `Anexe ou dispense antes de continuar: ${faltam.join(', ')}.`);
   }
   if (de === 4 && !e.checks.assinado) throw new HttpError(409, 'A assinatura ainda não foi concluída.');
   if (de >= 5) throw new HttpError(400, 'Use "Efetivar matrícula" no último passo.');
@@ -360,8 +427,24 @@ export async function avancar(id, usuarioId) {
     if (m.passo_max <= de) {
       if (de === 1) await evento(trx, id, 'pre_matricula', 'Pré-matrícula registrada', `${m.serie} · ${m.turno}${m.origem ? ` · confirmada por: ${m.origem}` : ''}.`, usuarioId);
       if (de === 2) await evento(trx, id, 'responsavel_condicoes', 'Responsável e condições definidos', `Contratante: ${resp?.nome} (${resp?.rotulo}) · ${m.parcelas} parcelas · vencimento dia ${m.dia_vencimento}${Number(m.desconto_percentual) ? ` · desconto de ${Number(m.desconto_percentual)}%${m.desconto_motivo ? ` (${m.desconto_motivo})` : ''}` : ''}.`, usuarioId);
-      if (de === 3) await evento(trx, id, 'documentos_entregues', 'Documentos do aluno conferidos', `${e.checks.docs_entregues} de ${e.checks.docs_total} documentos entregues.`, usuarioId);
+      if (de === 3) await evento(trx, id, 'documentos_entregues', 'Documentos do aluno conferidos', `${e.checks.docs_total - e.docs_aluno.filter((d) => d.dispensa).length} de ${e.checks.docs_total} documentos entregues${e.docs_aluno.some((d) => d.dispensa) ? `; dispensados: ${e.docs_aluno.filter((d) => d.dispensa).map((d) => d.rotulo).join(', ')}` : ''}.`, usuarioId);
     }
+  });
+}
+
+/** A família avança pelo link sem passar pelos botões da secretaria: leva a matrícula ao passo em que ela realmente está. Nunca volta passo. */
+export async function acompanharFamilia(id) {
+  const m = await obter(id);
+  if (!m.dados_confirmados_em || m.passo_max >= 5 || !['pre_matricula', 'aguardando_documentos', 'aguardando_assinatura', 'aguardando_parcela'].includes(m.status)) return;
+  if (!m.serie || !m.turno || !m.responsavel_chave || !(Number(m.valor_parcela) > 0) || !m.parcelas || !m.dia_vencimento) return;
+  const e = await estado(id);
+  const docs = e.checks.docs_entregues === e.checks.docs_total;
+  const alvo = docs && e.checks.assinado ? 5 : docs ? 4 : 3;
+  if (alvo <= m.passo_max) return;
+  await db.transaction(async (trx) => {
+    // duas telas abertas ao mesmo tempo: só a primeira registra
+    const n = await trx('matriculas').where({ id, passo_max: m.passo_max }).update({ passo: alvo, passo_max: alvo, status: STATUS_POR_PASSO[alvo - 1], origem: m.origem || 'Link da rematrícula', updated_at: agora() });
+    if (n) await evento(trx, id, 'passo_familia', `Matrícula avançou para o passo ${alvo} de 5`, 'A família concluiu as etapas anteriores pelo link.', null);
   });
 }
 
@@ -376,7 +459,7 @@ async function armazenar(trx, matriculaId, itens, usuarioId) {
 }
 /* ---------- documentos do aluno por upload (rematrícula) ---------- */
 const LIMITE_ANEXO = 10 * 1024 * 1024;
-function tipoPorConteudo(b) {
+export function tipoPorConteudo(b) {
   if (b.length > 12 && b.subarray(0, 5).toString('latin1') === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
   if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png' };
@@ -396,9 +479,11 @@ export async function anexarDocumentoAluno(id, chave, buffer, nomeOriginal, { us
   const base = String(nomeOriginal || '').replace(/\.[^.]*$/, '').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || chave;
   await db.transaction(async (trx) => {
     await trx('matricula_documentos').where({ matricula_id: id, chave, versao: 'anexo' }).del();
+    if (chave === 'historico') await trx('matriculas').where({ id }).update({ historico_reconferencia: null });
     await armazenar(trx, id, [{ chave, versao: 'anexo', nome: rotulo, arquivo: `${chave}-${base}.${tipo.ext}`, mime: tipo.mime, buffer }], usuarioId);
     const de = { ...(m.docs_entregues || {}), [chave]: true };
-    await trx('matriculas').where({ id }).update({ docs_entregues: JSON.stringify(de), updated_at: agora() });
+    // chegou o arquivo: a dispensa daquele documento deixa de valer
+    await trx('matriculas').where({ id }).update({ docs_entregues: JSON.stringify(de), docs_dispensas: trx.raw('docs_dispensas - ?::text', [chave]), updated_at: agora() });
     await evento(trx, id, 'documento_anexado', `${rotulo} recebido`, origem === 'familia' ? 'Enviado pela família pelo link da rematrícula.' : 'Enviado pela secretaria.', usuarioId);
     if (DOCS_ALUNO.every(([k]) => de[k])) await evento(trx, id, 'documentos_entregues', 'Documentos do aluno recebidos', `${DOCS_ALUNO.length} de ${DOCS_ALUNO.length} documentos enviados.`, usuarioId);
   });
@@ -428,13 +513,40 @@ export async function fichaMedicaDocx(id, { branco = false } = {}) {
   return { buffer, nome: `Ficha_medica_${m.ano}_${base}.docx` };
 }
 
+/* ---------- dispensa de documento (motivo + senha de quem dispensa) ---------- */
+export async function dispensarDocumento(id, chave, { motivo, senha }, usuario) {
+  const m = await obter(id);
+  if (m.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
+  const rotulo = DOCS_ALUNO.find(([k]) => k === chave)?.[1];
+  if (!rotulo) throw new HttpError(400, 'Documento inválido.');
+  const texto = String(motivo || '').trim();
+  if (texto.length < 10) throw new HttpError(400, 'Explique o motivo da dispensa (mínimo de 10 letras).');
+  if (texto.length > 500) throw new HttpError(400, 'O motivo pode ter até 500 letras.');
+  if (!(await bcrypt.compare(String(senha || ''), usuario.senha_hash))) throw new HttpError(403, 'Senha incorreta.');
+  await db.transaction(async (trx) => {
+    if (await trx('matricula_documentos').where({ matricula_id: id, chave, versao: 'anexo' }).first()) throw new HttpError(409, 'Este documento já tem arquivo anexado.');
+    const d = { [chave]: { motivo: texto, por: usuario.nome_completo, usuario_id: usuario.id, em: agora().toISOString() } };
+    await trx('matriculas').where({ id }).update({ docs_dispensas: trx.raw('docs_dispensas || ?::jsonb', [JSON.stringify(d)]), updated_at: agora() });
+    await evento(trx, id, 'documento_dispensado', `${rotulo}: dispensado`, `Motivo: ${texto}`, usuario.id);
+  });
+}
+export async function desfazerDispensa(id, chave, usuarioId) {
+  const m = await obter(id);
+  if (m.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
+  if (!m.docs_dispensas?.[chave]) throw new HttpError(404, 'Este documento não está dispensado.');
+  await db.transaction(async (trx) => {
+    await trx('matriculas').where({ id }).update({ docs_dispensas: trx.raw('docs_dispensas - ?::text', [chave]), updated_at: agora() });
+    await evento(trx, id, 'dispensa_desfeita', `${DOCS_ALUNO.find(([k]) => k === chave)[1]}: dispensa desfeita`, null, usuarioId);
+  });
+}
+
 export async function removerAnexoAluno(id, chave, usuarioId) {
   const m = await obter(id);
   if (m.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
   if (!DOCS_ALUNO.some(([k]) => k === chave)) throw new HttpError(400, 'Documento inválido.');
   await db.transaction(async (trx) => {
     await trx('matricula_documentos').where({ matricula_id: id, chave, versao: 'anexo' }).del();
-    await trx('matriculas').where({ id }).update({ docs_entregues: JSON.stringify({ ...(m.docs_entregues || {}), [chave]: false }), updated_at: agora() });
+    await trx('matriculas').where({ id }).update({ ...(chave === 'historico' ? { historico_reconferencia: null } : {}), docs_entregues: JSON.stringify({ ...(m.docs_entregues || {}), [chave]: false }), updated_at: agora() });
     await evento(trx, id, 'documento_removido', `${DOCS_ALUNO.find(([k]) => k === chave)[1]} removido`, null, usuarioId);
   });
 }
@@ -582,6 +694,7 @@ export async function verificarConclusao(id, usuarioId) {
       await evento(db, id, 'assinatura_concluida', 'Assinatura concluída', `${ass?.signatario_nome || 'Responsável'} assinou os 3 documentos (contrato e termos)${ass?.signatario_contato ? ` · link enviado para ${ass.signatario_contato}` : ''} · ${e.driver === 'autentique' ? 'Autentique' : 'modo simulado'}.`, usuarioId);
     }
   }
+  await acompanharFamilia(id);
 }
 
 export async function reenviarLink(id) {
@@ -691,15 +804,21 @@ export async function confirmarParcela(id, ok, usuarioId) {
 export async function efetivar(id, usuarioId) {
   const e = await estado(id);
   if (e.matricula.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
+  if (e.matricula.suspensao) throw new HttpError(409, 'A matrícula está suspensa. Retome antes de efetivar.');
   const f = [];
   if (!e.checks.assinado) f.push('assinatura do contrato e dos termos');
   if (e.checks.docs_entregues < e.checks.docs_total) f.push('documentos do aluno');
+  if (!e.historico.ok) f.push('reconferência do histórico escolar');
   if (!e.checks.ficha) f.push('ficha médica');
   if (!e.checks.parcela) f.push('confirmação da 1ª parcela');
   if (f.length) throw new HttpError(409, `Falta concluir: ${f.join(', ')}.`);
   await db.transaction(async (trx) => {
+    // alguém pode ter suspendido ou efetivado enquanto esta tela estava aberta
+    const agoraEsta = await trx('matriculas').where({ id }).forUpdate().first('status', 'suspensao');
+    if (agoraEsta.suspensao || agoraEsta.status === 'ativa') throw new HttpError(409, 'A situação da matrícula mudou. Atualize a página.');
     await trx('matriculas').where({ id }).update({ status: 'ativa', passo: 5, passo_max: 5, efetivada_em: agora(), efetivada_por: usuarioId, updated_at: agora() });
     await trx('matricula_eventos').insert({ matricula_id: id, tipo: 'efetivada', titulo: 'Matrícula efetivada', detalhe: 'Contrato assinado, documentos e ficha médica entregues e 1ª parcela confirmada.', usuario_id: usuarioId });
+    if (e.historico.pendente) await evento(trx, id, 'historico_pendente', 'Efetivada com o histórico escolar pendente', 'O alerta fica para todos os usuários até alguém importar, preencher ou confirmar que o documento não tem notas.', usuarioId);
     // enturmação automática: só quando existe exatamente uma turma candidata (mesma série e turno) e ela não está lotada
     const mat = await trx('matriculas').where({ id }).first();
     if (!mat.turma_id) {

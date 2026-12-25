@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { can } from '../middleware/auth.js';
-import { ALUNO_CAMPOS, ALUNO_DATAS, ALUNO_JSON, OPCOES } from '../fields.js';
+import { prepararAluno } from '../services/cadastroService.js';
 import { gerarDocumentos, opcoesResponsaveis } from '../services/documentosService.js';
-import { HttpError, cpfValido, ehData, likeSeguro, validarContato, formatarCpf, limpar, paginacao, pick, semAcento, semAcentoSql, soDigitos, wrap } from '../util.js';
+import { HttpError, likeSeguro, paginacao, semAcento, semAcentoSql, soDigitos, wrap } from '../util.js';
 
 const router = Router();
 
@@ -115,44 +115,11 @@ router.get(
   }),
 );
 
-async function preparar(body, ignorarId) {
-  const dados = limpar(pick(body, ALUNO_CAMPOS));
-  if (!dados.nome_completo) throw new HttpError(400, 'Informe o nome completo do aluno.');
-  if (!dados.data_nascimento) throw new HttpError(400, 'Informe a data de nascimento.');
-  for (const c of ALUNO_DATAS) if (dados[c] && !ehData(dados[c])) throw new HttpError(400, `Data inválida: ${c}.`);
-  if (dados.data_nascimento > new Date().toISOString().slice(0, 10)) throw new HttpError(400, 'A data de nascimento não pode ser futura.');
-  if (dados.data_nascimento < '1900-01-01') throw new HttpError(400, 'Data de nascimento inválida (anterior a 1900).');
-  validarContato(dados);
-  for (const [campo, valores] of Object.entries(OPCOES)) {
-    if (dados[campo] && !valores.includes(dados[campo])) throw new HttpError(400, `Valor inválido para ${campo}.`);
-  }
-  if (dados.desconto_percentual != null) {
-    const n = Number(dados.desconto_percentual);
-    if (Number.isNaN(n) || n < 0 || n > 100) throw new HttpError(400, 'O desconto deve estar entre 0 e 100%.');
-    dados.desconto_percentual = n;
-  }
-  if (dados.cpf) {
-    if (!cpfValido(dados.cpf)) throw new HttpError(400, 'CPF inválido.');
-    dados.cpf = formatarCpf(dados.cpf);
-    const q = db('alunos').where({ cpf: dados.cpf }).whereNull('excluido_em');
-    if (ignorarId) q.whereNot({ id: ignorarId });
-    if (await q.first()) throw new HttpError(409, 'Já existe um aluno cadastrado com este CPF.');
-  }
-  for (const campo of ['pai_id', 'mae_id', 'resp_pedagogico_id']) {
-    if (dados[campo] != null) {
-      dados[campo] = Number(dados[campo]);
-      if (!(await db('pessoas').where({ id: dados[campo] }).first())) throw new HttpError(400, 'Responsável vinculado não encontrado.');
-    }
-  }
-  for (const j of ALUNO_JSON) if (j in body) dados[j] = JSON.stringify(body[j] ?? {});
-  return dados;
-}
-
 router.post(
   '/',
   can('academico.alunos.inclusao', 1),
   wrap(async (req, res) => {
-    const dados = await preparar(req.body);
+    const dados = await prepararAluno(req.body);
     const [novo] = await db('alunos').insert({ ...dados, created_by: req.user.id, updated_by: req.user.id }).returning('id');
     res.status(201).json({ id: novo.id });
   }),
@@ -164,7 +131,7 @@ router.put(
   wrap(async (req, res) => {
     const atual = await db('alunos').where({ id: req.params.id }).whereNull('excluido_em').first();
     if (!atual) throw new HttpError(404, 'Aluno não encontrado.');
-    const dados = await preparar(req.body, atual.id);
+    const dados = await prepararAluno(req.body, atual.id);
     await db('alunos').where({ id: atual.id }).update({ ...dados, updated_by: req.user.id, updated_at: db.fn.now() });
     res.json({ ok: true });
   }),

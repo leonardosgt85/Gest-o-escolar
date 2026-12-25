@@ -12,7 +12,9 @@ import habilitacoesRoutes from './routes/habilitacoes.js';
 import pessoasRoutes from './routes/pessoas.js';
 import alunosRoutes from './routes/alunos.js';
 import configuracoesRoutes from './routes/configuracoes.js';
+import cuponsRoutes from './routes/cupons.js';
 import portalRoutes from './routes/portal.js';
+import preCadastrosRoutes, { publico as preCadastroPublico } from './routes/preCadastros.js';
 import matriculasRoutes from './routes/matriculas.js';
 import relatoriosRoutes from './routes/relatorios.js';
 import cadastrosRoutes from './routes/cadastros.js';
@@ -22,6 +24,7 @@ import calendarioRoutes from './routes/calendario.js';
 import { assinaturaWebhookValida } from './services/autentique.js';
 import { processarWebhook } from './services/matriculasService.js';
 import { avisoValido } from './integracoes/kedu/index.js';
+import historicoRoutes from './routes/historico.js';
 import { processarAviso } from './services/cobrancasService.js';
 import { OPCOES } from './fields.js';
 
@@ -53,6 +56,7 @@ export function createApp() {
   app.get('/api/health', (req, res) => res.json({ ok: true }));
   app.use('/api/auth', authRoutes);
   app.get('/api/opcoes', requireAuth, (req, res) => res.json(OPCOES));
+  app.use('/api/historico', requireAuth, historicoRoutes);
   app.use('/api/usuarios', requireAuth, usuariosRoutes);
   app.use('/api/grupos', requireAuth, gruposRoutes);
   app.use('/api/habilitacoes', requireAuth, habilitacoesRoutes);
@@ -65,6 +69,9 @@ export function createApp() {
   app.use('/api/itens', requireAuth, itensRoutes);
   app.use('/api/calendario', requireAuth, calendarioRoutes);
   app.use('/api/configuracoes', requireAuth, configuracoesRoutes);
+  app.use('/api/cupons', requireAuth, cuponsRoutes);
+  app.use('/api/pre-cadastros', requireAuth, preCadastrosRoutes);
+  app.use('/api/pre-cadastro', preCadastroPublico); // público: o token do link é a credencial
   app.use('/api/portal', portalRoutes); // público: o token do link é a credencial
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));

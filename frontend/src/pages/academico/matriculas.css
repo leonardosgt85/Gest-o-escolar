@@ -118,3 +118,30 @@ table.data.clickable tbody tr:hover { background: var(--tint); }
 .success .ic { width: 46px; height: 46px; border-radius: 50%; background: #e0f5e9; color: #0f6a3b; display: grid; place-items: center; }
 
 @media (max-width: 1100px) { .stepper .linha { display: none; } .stepper li { flex: 1 1 140px; } }
+
+/* Conferência final */
+.cf-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.cf-txt { margin: 4px 0 8px; color: var(--muted); font-size: 13px; }
+.cf-passo { border: 1px solid #dde2f3; border-radius: 10px; margin-bottom: 8px; }
+.cf-cab { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: inherit; border-radius: 10px; }
+.cf-cab:hover { background: #f6f8fd; }
+.cf-tit { flex: 1; min-width: 0; }
+.cf-tit small { display: block; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.cf-bola { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: #fff1bf; color: #6b4e00; }
+.cf-bola.ok { background: #0f6a3b; color: #fff; }
+.cf-seta { transition: transform .15s; }
+.cf-seta.aberta { transform: rotate(180deg); }
+.cf-corpo { padding: 2px 14px 14px 50px; }
+.cf-corpo h4 { margin: 14px 0 6px; font-size: 13.5px; }
+.cf-linhas { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0 24px; }
+.cf-linhas > div { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-bottom: 1px solid #eef0f8; font-size: 13px; }
+.cf-linhas span { color: var(--muted); }
+.cf-linhas b { font-weight: 600; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.cf-doc { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 0; border-bottom: 1px solid #eef0f8; font-size: 13px; }
+.cf-doc b { font-weight: 600; }
+.cf-doc small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.cf-ano summary { cursor: pointer; padding: 6px 0; font-size: 13px; }
+.cf-rodape { display: flex; gap: 8px; width: 100%; flex-wrap: wrap; }
+.cf-rodape > span { flex: 1; }
+@media (max-width: 600px) { .cf-corpo { padding-left: 14px; } }
+.pre-bloco { margin-bottom: 14px; }

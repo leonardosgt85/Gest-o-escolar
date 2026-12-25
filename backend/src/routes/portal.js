@@ -17,5 +17,7 @@ router.post('/:token/documentos/:chave', express.raw({ type: '*/*', limit: '11mb
 }));
 router.put('/:token/ficha-medica', wrap(async (req, res) => { await portal.salvarFicha(req.params.token, req.body); res.json(await portal.estadoPublico(req.params.token)); }));
 router.post('/:token/assinar', wrap(async (req, res) => { await portal.iniciarAssinatura(req.params.token); res.json(await portal.estadoPublico(req.params.token)); }));
+router.post('/:token/pagamento', wrap(async (req, res) => { await portal.gerarPagamento(req.params.token); res.json(await portal.estadoPublico(req.params.token)); }));
+router.post('/:token/pagamento/:forma', wrap(async (req, res) => res.json({ url: await portal.abrirPagamento(req.params.token, req.params.forma) })));
 
 export default router;

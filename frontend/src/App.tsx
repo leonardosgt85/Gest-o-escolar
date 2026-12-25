@@ -15,7 +15,11 @@ import Alunos from './pages/academico/Alunos';
 import AlunoForm from './pages/academico/AlunoForm';
 import Pessoas from './pages/academico/Pessoas';
 import AlunoMatriculas from './pages/academico/AlunoMatriculas';
+import HistoricoEscolar from './pages/academico/HistoricoEscolar';
 import Rematricula from './pages/portal/Rematricula';
+import Cupons from './pages/gerencial/Cupons';
+import PreCadastro from './pages/portal/PreCadastro';
+import PreCadastros, { PreCadastroConferir } from './pages/academico/PreCadastros';
 import EmailConfig from './pages/gerencial/EmailConfig';
 import Cadastros from './pages/gerencial/Cadastros';
 import Disciplinas from './pages/gerencial/Disciplinas';
@@ -64,6 +68,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/rematricula/:token" element={<Rematricula />} />
+      <Route path="/matricula/:token" element={<Rematricula />} />
+      <Route path="/pre-cadastro/:token" element={<PreCadastro />} />
       <Route element={<Protegido><Layout /></Protegido>}>
         <Route index element={<Home />} />
         {MENU.map((m) => <Route key={m.id} path={m.id} element={<ModuloHome />} />)}
@@ -85,9 +91,13 @@ export default function App() {
         <Route path="academico/relatorios/carga-horaria" element={<Exige perm="academico.diario"><RelatorioCargaHoraria /></Exige>} />
         <Route path="academico/relatorios/documentos" element={<Exige perm="academico.alunos"><RelatorioDocumentos /></Exige>} />
         <Route path="academico/alunos" element={<Exige perm="academico.alunos"><Alunos /></Exige>} />
+        <Route path="gerencial/cadastros/cupons" element={<Exige perm="academico.valores"><Cupons /></Exige>} />
+        <Route path="academico/pre-cadastros" element={<Exige perm="academico.alunos.inclusao"><PreCadastros /></Exige>} />
+        <Route path="academico/pre-cadastros/:id" element={<Exige perm="academico.alunos.inclusao"><PreCadastroConferir /></Exige>} />
         <Route path="academico/alunos/novo" element={<Exige perm="academico.alunos.inclusao"><AlunoForm /></Exige>} />
         <Route path="academico/alunos/:id/itens" element={<Exige perm="academico.itens"><AlunoItens /></Exige>} />
         <Route path="academico/alunos/:id/matriculas" element={<Exige perm="academico.alunos"><AlunoMatriculas /></Exige>} />
+        <Route path="academico/alunos/:id/historico" element={<Exige perm="academico.alunos"><HistoricoEscolar /></Exige>} />
         <Route path="academico/matriculas/:id" element={<Exige perm="academico.alunos"><MatriculaPagina /></Exige>} />
         <Route path="academico/alunos/:id" element={<Exige perm="academico.alunos"><AlunoForm /></Exige>} />
         <Route path="academico/pessoas" element={<Exige perm="academico.pessoas"><Pessoas /></Exige>} />

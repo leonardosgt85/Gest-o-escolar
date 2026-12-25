@@ -1,10 +1,12 @@
 import express, { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { can } from '../middleware/auth.js';
 import * as portal from '../services/portalService.js';
 import * as massa from '../services/rematriculaMassaService.js';
 import { db } from '../db.js';
 import { HttpError, wrap } from '../util.js';
 import * as svc from '../services/matriculasService.js';
+import * as susp from '../services/suspensaoService.js';
 import cobrancasRoutes from './cobrancas.js';
 import { modo } from '../services/autentique.js';
 
@@ -52,13 +54,26 @@ router.post('/aluno/:alunoId', gravar, wrap(async (req, res) => {
 }));
 
 // ----- uma matrícula -----
-router.get('/:id', ler, wrap(async (req, res) => res.json(await svc.estado(id(req)))));
+router.get('/:id', ler, wrap(async (req, res) => { await svc.acompanharFamilia(id(req)); res.json(await svc.estado(id(req))); }));
 router.patch('/:id', gravar, wrap(async (req, res) => { await svc.atualizar(id(req), req.body, req.user.id); res.json(await svc.estado(id(req))); }));
 router.delete('/:id', gravar, wrap(async (req, res) => { await svc.excluir(id(req), req.user.id); res.json({ ok: true }); }));
 router.post('/:id/avancar', gravar, wrap(async (req, res) => { await svc.avancar(id(req), req.user.id); res.json(await svc.estado(id(req))); }));
 router.post('/:id/reabrir', gravar, wrap(async (req, res) => { await svc.reabrir(id(req), req.user.id); res.json(await svc.estado(id(req))); }));
 router.post('/:id/parcela', gravar, wrap(async (req, res) => { await svc.confirmarParcela(id(req), req.body.confirmada !== false, req.user.id); res.json(await svc.estado(id(req))); }));
 router.post('/:id/efetivar', gravar, wrap(async (req, res) => { await svc.efetivar(id(req), req.user.id); res.json(await svc.estado(id(req))); }));
+
+router.post('/:id/historico/reconferir', gravar, wrap(async (req, res) => { await svc.reconferirHistorico(id(req), req.user); res.json(await svc.estado(id(req))); }));
+
+// ----- conferência final: efetivar ou suspender -----
+router.get('/:id/conferencia', ler, wrap(async (req, res) => res.json(await susp.conferencia(id(req)))));
+router.post('/:id/suspender', gravar, wrap(async (req, res) => { await susp.suspender(id(req), req.body.motivo, req.user); res.json(await svc.estado(id(req))); }));
+router.post('/:id/suspensao/avisar', gravar, wrap(async (req, res) => { await susp.avisar(id(req), req.user.id); res.json(await svc.estado(id(req))); }));
+router.post('/:id/retomar', gravar, wrap(async (req, res) => { await susp.retomar(id(req), req.user.id); res.json(await svc.estado(id(req))); }));
+
+// dispensa de documento: pede a senha de quem está dispensando; poucas tentativas erradas por usuário
+const limiteSenha = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, skipSuccessfulRequests: true, keyGenerator: (req) => `u${req.user.id}`, standardHeaders: true, legacyHeaders: false, message: { error: 'Muitas tentativas. Aguarde alguns minutos.' } });
+router.post('/:id/dispensas/:chave', gravar, limiteSenha, wrap(async (req, res) => { await svc.dispensarDocumento(id(req), req.params.chave, req.body, req.user); res.json(await svc.estado(id(req))); }));
+router.delete('/:id/dispensas/:chave', gravar, wrap(async (req, res) => { await svc.desfazerDispensa(id(req), req.params.chave, req.user.id); res.json(await svc.estado(id(req))); }));
 
 router.put('/:id/responsavel/email', gravar, can('academico.pessoas', 2), wrap(async (req, res) => { await svc.definirEmailResponsavel(id(req), req.body.chave, req.body.email, req.user.id); res.json(await svc.estado(id(req))); }));
 router.use('/:id/cobrancas', cobrancasRoutes);

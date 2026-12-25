@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { can } from '../middleware/auth.js';
 import { HttpError, wrap } from '../util.js';
 import * as svc from '../services/documentosAlunoService.js';
+import { gradesDoAluno } from '../services/historicoService.js';
 import * as diario from '../services/diarioService.js';
 import { gerarPdf } from '../services/diarioPdf.js';
 import * as relAluno from '../services/alunoRelatorioService.js';
@@ -16,7 +17,9 @@ const router = Router();
 const ler = can('academico.alunos', 1);
 
 router.get('/documentos/aluno/:id', ler, wrap(async (req, res) => {
-  res.json({ ...(await svc.sugestoes(Number(req.params.id))), disciplinas: svc.DISCIPLINAS_PADRAO });
+  const id = Number(req.params.id);
+  const disciplinas = { fundamental: svc.DISCIPLINAS_PADRAO, medio: svc.DISCIPLINAS_MEDIO };
+  res.json({ ...(await svc.sugestoes(id)), disciplinas, historico_conferido: await gradesDoAluno(id, disciplinas) });
 }));
 
 router.post('/documentos/gerar', ler, wrap(async (req, res) => {
@@ -54,7 +57,7 @@ router.get('/aluno-lista', ler, wrap(async (req, res) => {
     q.where((b) => b.whereRaw(`${semAcentoSql('a.nome_completo')} like ?`, [t]).orWhereRaw("coalesce(a.matricula,'') like ?", [t]).orWhereRaw("coalesce(a.cpf,'') like ?", [t]));
   }
   const itens = await q.select('a.id', 'a.nome_completo', 'a.matricula', 'm.status', db.raw('coalesce(t.serie, m.serie) as serie'), 't.nome as turma', db.raw('coalesce(t.turno, m.turno) as turno'))
-    .orderBy('a.nome_completo').limit(500);
+    .orderBy('a.nome_completo').limit(2000);
   res.json({ ano, itens });
 }));
 

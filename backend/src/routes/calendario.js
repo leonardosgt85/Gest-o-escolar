@@ -1,8 +1,10 @@
 // Calendário escolar, legendas, fases, horários de aula, grade da turma, aulas previstas e ajustes.
 // Permissões: academico.calendario (calendário, legendas, fases, horários) e academico.grade (grade, previstas, ajustes).
-import { Router } from 'express';
+import express, { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { HttpError, wrap } from '../util.js';
 import * as svc from '../services/calendarioService.js';
+import * as imp from '../services/calendarioImportacaoService.js';
 
 const router = Router();
 const nivel = (req, chave) => req.ctx.permissoes[chave] ?? 0;
@@ -43,6 +45,19 @@ router.delete('/turmas/:id/grade/:vigente', gravarGrade, wrap(async (req, res) =
 router.get('/turmas/:id/aulas-previstas', lerGrade, wrap(async (req, res) => res.json(await svc.aulasPrevistas(id(req), { disciplinaId: req.query.disciplina || null, mes: req.query.mes || null }))));
 router.post('/turmas/:id/ajustes', gravarGrade, wrap(async (req, res) => res.status(201).json(await svc.criarAjuste(id(req), req.body, req.user.id))));
 router.delete('/turmas/:id/ajustes/:ajusteId', gravarGrade, wrap(async (req, res) => { await svc.excluirAjuste(id(req), id(req, 'ajusteId')); res.json({ ok: true }); }));
+
+/* importação do calendário oficial (SEDUC) pela IA: rascunho → prévia → confirmação */
+const limiteLeitura = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, keyGenerator: (req) => `u${req.user.id}`, standardHeaders: true, legacyHeaders: false, message: { error: 'Muitas leituras seguidas. Aguarde alguns minutos.' } });
+router.get('/importacao', lerCal, wrap(async (req, res) => res.json(await imp.situacao(req.query.ano))));
+router.post('/importacao', gravarCal, limiteLeitura, express.raw({ type: '*/*', limit: '11mb' }), wrap(async (req, res) => res.status(201).json(await imp.iniciar(req.query.ano, req.body, String(req.query.arquivo || ''), req.user.id))));
+router.post('/importacao/previa', gravarCal, wrap(async (req, res) => res.json(await imp.previa(req.body?.ano, req.body || {}))));
+router.post('/importacao/:id/confirmar', gravarCal, wrap(async (req, res) => res.json(await imp.confirmar(id(req), req.body || {}, req.user.id))));
+router.delete('/importacao/:id', gravarCal, wrap(async (req, res) => res.json(await imp.descartar(id(req)))));
+router.get('/importacao/:id/arquivo', lerCal, wrap(async (req, res) => {
+  const l = await imp.arquivo(id(req));
+  res.set({ 'Content-Type': l.mime, 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(l.arquivo)}`, 'Cache-Control': 'no-store', 'Content-Security-Policy': "frame-ancestors 'self'" });
+  res.send(l.conteudo);
+}));
 
 /* calendários */
 router.get('/', lerCal, wrap(async (req, res) => res.json(await svc.listar(req.query.ano))));

@@ -47,9 +47,16 @@ export const config = {
     empresaId: Number(process.env.KEDU_EMPRESA_ID) || 0,
     integracaoId: Number(process.env.KEDU_INTEGRACAO_ID) || 0,
     centroCustoId: Number(process.env.KEDU_CENTRO_CUSTO_ID) || 0,
+    cartao: !/^(nao|não|false|0)$/i.test((process.env.KEDU_CARTAO || '').trim()), // KEDU_CARTAO=nao esconde o cartão da família
     avisoToken: process.env.KEDU_AVISO_TOKEN || '',
     // No sandbox só saem dados fictícios: responsáveis com e-mail @teste.invalid ou desta lista (separada por vírgula).
     emailsPermitidos: (process.env.KEDU_EMAILS_PERMITIDOS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
+  },
+  // OpenAI: leitura do histórico escolar. Sem chave, o histórico é preenchido à mão.
+  openai: {
+    chave: (process.env.KEY_GPT_API || '').trim(),
+    lerDoLink: /^(sim|1|true)$/i.test((process.env.HISTORICO_LER_DO_LINK || '').trim()), // lê sozinho o histórico enviado pela família
+    modelo: (process.env.OPENAI_MODELO || 'gpt-6.2-sol').trim(),
   },
   sofficePath: process.env.SOFFICE_PATH || achaSoffice(), // LibreOffice, para converter .docx em PDF antes do envio
   seed: {

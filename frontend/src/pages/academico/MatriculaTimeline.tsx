@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import Cobrancas from '../../components/Cobrancas';
 import Icon from '../../components/Icon';
-import { Crumbs } from '../../components/ui';
+import { Alert, Crumbs } from '../../components/ui';
 import { TIPOS, brl, quando, situacao, valorFinal, type Estado } from '../../lib/matriculas';
 import './matriculas.css';
 
@@ -31,9 +31,10 @@ export default function MatriculaTimeline({ e, onContinuar }: { e: Estado; onCon
         <span className={`chip ${x.kind}`}>{x.label}</span>
         <span style={{ color: 'var(--muted)', fontSize: 12.5 }}>{e.aluno.nome}</span>
         <div style={{ flex: 1 }} />
-        {onContinuar && <button className="btn btn-primary" onClick={onContinuar}>Continuar rematrícula</button>}
+        {onContinuar && <button className="btn btn-primary" onClick={onContinuar}>Continuar matrícula</button>}
       </div>
 
+      {e.historico.pendente && <Alert><b>Histórico escolar pendente.</b> <Link to={`/academico/alunos/${e.aluno.id}/historico?matricula=${m.id}`}>Resolver</Link></Alert>}
       <div className="tl-layout">
         <section className="tl-main" aria-label="Linha do tempo">
           <div className="cap">Linha do tempo</div>

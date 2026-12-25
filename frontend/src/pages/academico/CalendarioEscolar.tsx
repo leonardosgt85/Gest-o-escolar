@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, qs } from '../../api';
 import { ACESSO, useAuth } from '../../auth';
 import { Alert, Crumbs, DataTable, Modal, Tabs, useConfirmar, useFlash, useLimpaErro } from '../../components/ui';
+import { useSearchParams } from 'react-router-dom';
+import ImportarCalendario from './ImportarCalendario';
 import './calendario.css';
 
 export interface Legenda { sigla: string; descricao: string; letivo: boolean; cor: string; ativo: boolean }
@@ -23,7 +25,9 @@ export default function CalendarioEscolar() {
   const manut = can('academico.calendario', ACESSO.manutencao);
   const flash = useFlash();
   const conf = useConfirmar();
-  const [ano, setAno] = useState(String(anoAtual));
+  const [sp] = useSearchParams();
+  const [versao, setVersao] = useState(0); // muda quando uma importação regrava os dias
+  const [ano, setAno] = useState(/^20\d{2}$/.test(sp.get('ano') || '') ? sp.get('ano')! : String(anoAtual)); // vindo da criação do ano letivo
   const [lista, setLista] = useState<Calendario[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [sel, setSel] = useState<Calendario | null>(null);
@@ -86,6 +90,7 @@ export default function CalendarioEscolar() {
         {manut && <button className="btn" onClick={() => setCfgModal(true)}>Configurações</button>}
         <label className="switch">Ano <input className="input" style={{ width: 90, marginLeft: 6 }} type="number" min={2000} max={2100} value={ano} onChange={(e) => setAno(e.target.value)} /></label>
       </div>
+      <ImportarCalendario ano={ano} legendas={legendas} manut={manut} onGravado={(id) => { flash.ok('Calendário gravado. As aulas previstas de todas as turmas e disciplinas já seguem estas datas.'); setVersao((v) => v + 1); void carregar(id); window.scrollTo({ top: 0 }); }} />
       <div className="cal-noprint">
         <DataTable
           loading={carregando}
@@ -94,7 +99,7 @@ export default function CalendarioEscolar() {
           selectedKey={sel?.id}
           onSelect={setSel}
           onOpen={(c) => manut && setModal({ c })}
-          empty={`Nenhum calendário em ${ano}. Use “Novo” e depois “Gerar Calendário”.`}
+          empty={`Nenhum calendário em ${ano}. Envie o calendário da SEDUC ou use “Novo”.`}
           cols={[
             { header: 'Descrição', render: (c) => <><b>{c.descricao}</b> {c.padrao && <span className="badge ok">Padrão do ano</span>} {!c.ativo && <span className="badge off">Inativo</span>}</> },
             { header: 'Período', width: 200, render: (c) => `${br(c.data_inicio)} a ${br(c.data_fim)}` },
@@ -106,9 +111,10 @@ export default function CalendarioEscolar() {
       </div>
       {sel && (
         <div className="card" style={{ marginTop: 14 }}>
-          <Tabs tabs={['Datas do Calendário', 'Fases (bimestres)']} active={aba} onChange={setAba} />
-          {aba === 0 && <DatasCalendario key={sel.id} cal={sel} legendas={legendas} manut={manut} onSalvo={() => void carregar(sel.id)} flash={flash} />}
-          {aba === 1 && <Fases key={sel.id} cal={sel} manut={manut} flash={flash} />}
+          <Tabs tabs={['Datas do Calendário', 'Fases (bimestres)', 'Lista de datas']} active={aba} onChange={setAba} />
+          {aba === 0 && <DatasCalendario key={`${sel.id}-${versao}`} cal={sel} legendas={legendas} manut={manut} onSalvo={() => void carregar(sel.id)} flash={flash} />}
+          {aba === 1 && <Fases key={`${sel.id}-${versao}`} cal={sel} manut={manut} flash={flash} />}
+          {aba === 2 && <ListaDatas key={`${sel.id}-${versao}`} cal={sel} legendas={legendas} />}
         </div>
       )}
       {modal && <CalendarioModal cal={modal.c} anoPadrao={ano} onClose={() => setModal(null)} onSaved={(c) => { setModal(null); flash.ok('Calendário gravado.' + (c.dias ? '' : ' Agora use “Gerar Calendário”.')); if (String(c.ano) !== ano) setAno(String(c.ano)); else void carregar(c.id); }} />}
@@ -225,6 +231,26 @@ function DatasCalendario({ cal, legendas, manut, onSalvo, flash }: { cal: Calend
       )}
     </>
   );
+}
+
+/** Feriados, recessos e sábados letivos em lista, com dias seguidos agrupados: leitura rápida para o ano todo. */
+function ListaDatas({ cal, legendas }: { cal: Calendario; legendas: Legenda[] }) {
+  const [dias, setDias] = useState<Dia[] | null>(null);
+  useEffect(() => { api.get<Dia[]>(`/calendario/${cal.id}/dias`).then(setDias).catch(() => setDias([])); }, [cal.id]);
+  if (!dias) return <p className="muted">Carregando…</p>;
+  const nome = (s: string) => legendas.find((l) => l.sigla === s)?.descricao || s;
+  const grupos: { de: string; ate: string; legenda: string; obs: string | null; letivo: boolean }[] = [];
+  let aberto = false; // sábado e domingo comuns no meio de um recesso não quebram o período
+  for (const d of dias) {
+    if (['S', 'D'].includes(d.legenda)) continue;
+    if (d.legenda === 'L' && !d.observacao) { aberto = false; continue; }
+    const g = grupos[grupos.length - 1];
+    if (aberto && g.legenda === d.legenda && g.obs === d.observacao) g.ate = d.data;
+    else grupos.push({ de: d.data, ate: d.data, legenda: d.legenda, obs: d.observacao, letivo: d.letivo });
+    aberto = true;
+  }
+  if (!grupos.length) return <p className="muted">Nenhum feriado ou recesso marcado.</p>;
+  return <ul className="cal-ev">{grupos.map((g) => <li key={g.de}><span>{br(g.de)}{g.ate !== g.de ? ` a ${br(g.ate)}` : ''}</span><span><b>{g.obs || nome(g.legenda)}</b> <small>{g.obs ? nome(g.legenda) : ''}{g.letivo ? ' · com aula' : ' · sem aula'}</small></span></li>)}</ul>;
 }
 
 function Fases({ cal, manut, flash }: { cal: Calendario; manut: boolean; flash: ReturnType<typeof useFlash> }) {

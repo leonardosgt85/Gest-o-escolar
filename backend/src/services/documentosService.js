@@ -104,6 +104,7 @@ function montarDados(aluno, resp, cfg, mat) {
   const t2 = cfg.testemunha2 || {};
   const cpf = formatarCpf(p.cpf);
   return {
+    ano: String(mat?.ano || 2027), // ano letivo escrito no contrato
     aluno_nome: ou(aluno.nome_completo, 30),
     aluno_nascimento: ou(dataBr(aluno.data_nascimento), 10),
     turma: branco(14),

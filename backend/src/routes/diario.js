@@ -6,6 +6,8 @@ const router = Router();
 const ano = (req) => Number(req.query.ano) || new Date().getFullYear();
 
 router.get('/minhas', wrap(async (req, res) => res.json(await svc.minhasTurmas(req.ctx, ano(req)))));
+router.get('/anos', wrap(async (req, res) => res.json(await svc.anosComTurma())));
+router.get('/alunos', wrap(async (req, res) => res.json(await svc.buscarAlunos(req.ctx, ano(req), String(req.query.q || '')))));
 router.get('/:turmaId/:did', wrap(async (req, res) => res.json(await svc.abrir(req.ctx, Number(req.params.turmaId), Number(req.params.did)))));
 router.get('/:turmaId/:did/dia', wrap(async (req, res) => res.json(await svc.dia(req.ctx, Number(req.params.turmaId), Number(req.params.did), req.query.data))));
 router.put('/:turmaId/:did/dia', wrap(async (req, res) => res.json(await svc.salvarDia(req.ctx, Number(req.params.turmaId), Number(req.params.did), req.body))));

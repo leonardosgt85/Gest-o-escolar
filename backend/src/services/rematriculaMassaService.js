@@ -46,7 +46,7 @@ export async function previa(anoReq, alunoId) {
   for (const al of alunos) {
     const ex = exPor.get(al.id);
     const base = { aluno_id: al.id, nome: al.nome_completo };
-    if (ex && ENCERRADAS.includes(ex.status)) { linhas.push({ ...base, situacao: 'fora', motivo: ex.status === 'ativa' ? 'Rematrícula já concluída' : ex.status === 'nao_renovou' ? 'Família informou que não vai renovar' : 'Matrícula encerrada' }); continue; }
+    if (ex && ENCERRADAS.includes(ex.status)) { linhas.push({ ...base, situacao: 'fora', motivo: ex.status === 'ativa' ? 'Matrícula já concluída' : ex.status === 'nao_renovou' ? 'Família informou que não vai renovar' : 'Matrícula encerrada' }); continue; }
     if (al.liberado_novas_matriculas === 'Não') { linhas.push({ ...base, situacao: 'fora', motivo: 'Bloqueado para novas matrículas' }); continue; }
 
     const { aluno, responsaveis } = await carregar(al.id);
@@ -59,7 +59,7 @@ export async function previa(anoReq, alunoId) {
     const sug = ex?.serie && ex?.turno ? { serie: ex.serie, turno: ex.turno } : sugerir(ant, precos);
     linhas.push({
       ...base, situacao: 'apto', responsavel: `${resp.nome} (${ROTULOS[chave]})`, email: resp.email,
-      serie: sug.serie, turno: sug.turno, tem_matricula: !!ex, ja_enviado: ex?.portal_enviado_em || null,
+      serie: sug.serie, turno: sug.turno, tem_matricula: !!ex, tipo: ex?.tipo || (ant ? (ant.ano === ano - 1 ? 'rematricula' : 'retorno') : mat.tipoSemAnterior(aluno, letivo)), ja_enviado: ex?.portal_enviado_em || null,
     });
   }
   return {
@@ -85,8 +85,7 @@ export async function enviarLote(ano, itens, usuarioId) {
       if (!destino) throw new HttpError(400, 'Sem e-mail do responsável.');
       let m = await db('matriculas').where({ aluno_id: alunoId, ano: letivo.ano }).first();
       if (m && ENCERRADAS.includes(m.status)) throw new HttpError(409, 'Matrícula já encerrada.');
-      if (!m) m = await mat.iniciar(alunoId, letivo.ano, usuarioId, undefined, 'rematricula'); // envio do link = rematrícula
-      else if (m.tipo === 'nova') { await mat.atualizar(m.id, { tipo: 'rematricula' }, usuarioId); m.tipo = 'rematricula'; }
+      if (!m) m = await mat.iniciar(alunoId, letivo.ano, usuarioId); // aluno novo ou antigo: o tipo segue a mesma regra do botão Iniciar
       if (it.serie && it.turno && (m.serie !== it.serie || m.turno !== it.turno)) await mat.atualizar(m.id, { serie: it.serie, turno: it.turno }, usuarioId);
       await portal.enviarLinkPorEmail(m.id, destino, usuarioId);
       resultados.push({ aluno_id: alunoId, ok: true, email: destino });

@@ -40,6 +40,8 @@ export default function Alunos() {
   const [carregando, setCarregando] = useState(true);
   const conf = useConfirmar();
   const timer = useRef<number>();
+  const [aguardando, setAguardando] = useState(0);
+  useEffect(() => { if (can('academico.alunos.inclusao', 1)) api.get<{ aguardando: number }>('/pre-cadastros/resumo').then((r) => setAguardando(r.aguardando)).catch(() => undefined); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const buscar = (pagina = 1) => {
     const { responsavel_nome, ...f } = filtros;
@@ -110,6 +112,7 @@ export default function Alunos() {
 
       <div className="toolbar">
         {can('academico.alunos.inclusao', 1) && <button className="btn btn-green" onClick={() => nav('/academico/alunos/novo')}>Novo</button>}
+        {can('academico.alunos.inclusao', 1) && <button className="btn" onClick={() => nav('/academico/pre-cadastros')}>Pré-cadastro pelo link{aguardando > 0 && <span className="chip warn" style={{ marginLeft: 6 }}>{aguardando} para conferir</span>}</button>}
         <div className="spacer" />
         <label style={{ color: 'var(--muted)' }}>
           Por página{' '}
@@ -142,7 +145,7 @@ export default function Alunos() {
             <div className="row-actions" onClick={(e) => e.stopPropagation()}>
               <button className="icon-btn icon-btn-sm" title="Informações do aluno" aria-label={`Informações de ${a.nome_completo}`} onClick={() => setDetalhe(a.id)}><Icon name="info" size={18} /></button>
               <button className="icon-btn icon-btn-sm" title={can('academico.alunos.inclusao', 2) ? 'Editar cadastro' : 'Consultar cadastro'} aria-label={`Abrir cadastro de ${a.nome_completo}`} onClick={() => nav(`/academico/alunos/${a.id}`)}><Icon name="edit" size={18} /></button>
-              {can('academico.alunos', 2) && res.ano_matricula && <button className="icon-btn icon-btn-sm" title="Enviar link de rematrícula" aria-label={`Enviar link de rematrícula de ${a.nome_completo}`} onClick={() => setEnvioAluno(a)}><Icon name="send" size={18} /></button>}
+              {can('academico.alunos', 2) && res.ano_matricula && <button className="icon-btn icon-btn-sm" title="Enviar link de matrícula" aria-label={`Enviar link de matrícula de ${a.nome_completo}`} onClick={() => setEnvioAluno(a)}><Icon name="send" size={18} /></button>}
               <GerarDocumentos compacto alunoId={a.id} onOk={flash.ok} onErro={flash.erro} />
               {can('academico.alunos.excluir', 1) && <button className="icon-btn icon-btn-sm" title="Excluir aluno" aria-label={`Excluir ${a.nome_completo}`} onClick={() => void excluir(a)}><Icon name="trash" size={18} /></button>}
             </div>

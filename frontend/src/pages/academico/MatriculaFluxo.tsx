@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { avisoIdade, nestaSerie } from '../../lib/series';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
 import { useAuth } from '../../auth';
 import Icon from '../../components/Icon';
@@ -10,6 +10,7 @@ import {
 } from '../../lib/matriculas';
 import Cobrancas from '../../components/Cobrancas';
 import FichaMedicaForm from '../../components/FichaMedicaForm';
+import ConferenciaFinal from './ConferenciaFinal';
 import './matriculas.css';
 
 const TITULOS = ['Pré-matrícula', 'Responsável e condições', 'Documentos', 'Assinatura', 'Efetivação'];
@@ -26,6 +27,8 @@ const Check = () => <Icon name="check" size={12} />;
 
 export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; setE: (e: Estado) => void; onConcluir: () => void }) {
   const m = e.matricula;
+  const nav = useNavigate();
+  const telaHistorico = `/academico/alunos/${e.aluno.id}/historico?matricula=${m.id}`;
   const { can } = useAuth();
   const podeGravar = can('academico.alunos', 2);
   const flash = useFlash();
@@ -33,8 +36,10 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   const [f, setF] = useState({ serie: m.serie || '', desconto: String(m.desconto_percentual ?? 0), motivo: m.desconto_motivo || '' });
   const [envio, setEnvio] = useState<{ destino: string; erro: string; ok: string } | null>(null);
   const [emailResp, setEmailResp] = useState<{ chave: string; nome: string; valor: string; atual: string; erro: string } | null>(null);
+  const [dispensa, setDispensa] = useState<{ chave: string; rotulo: string; motivo: string; senha: string; erro: string } | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [linkEnvio, setLinkEnvio] = useState<{ destino: string; erro: string; ok: string } | null>(null);
+  const [conferindo, setConferindo] = useState(false);
   const [fichaAberta, setFichaAberta] = useState(false);
   const arquivos = useRef<Record<string, HTMLInputElement | null>>({});
   const efetivada = m.status === 'ativa';
@@ -83,7 +88,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   const irPara = (n: number) => exec(async () => { await flush(); await salvar({ passo: n }); });
   const continuar = () => exec(async () => {
     await flush();
-    if (passo === 5) { setE(await api.post<Estado>(`${url}/efetivar`)); flash.ok(`Matrícula ${m.ano} efetivada.`); return; }
+    if (passo === 5) { setE(await api.get<Estado>(url)); setConferindo(true); return; } // abre a conferência com a situação de agora
     setE(await api.post<Estado>(`${url}/avancar`));
   });
 
@@ -107,7 +112,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
       <div style={{ marginBottom: 14 }}>
         <div className="f-lbl">Tipo da matrícula</div>
         <Seg rotulo="Tipo da matrícula" itens={[{ chave: 'nova', label: 'Nova' }, { chave: 'rematricula', label: 'Rematrícula' }, { chave: 'retorno', label: 'Retorno' }]} valor={m.tipo} desabilitado={travado || !podeGravar} onChange={(v) => void exec(() => salvar({ tipo: v }), 'Tipo atualizado.')} />
-        <p style={{ margin: '6px 0 0', color: 'var(--muted)', fontSize: 12 }}>Rematrícula e retorno exigem o arquivo anexado em cada documento e permitem enviar o link à família. Nova confirma os documentos por clique.</p>
+        <p style={{ margin: '6px 0 0', color: 'var(--muted)', fontSize: 12 }}>Os documentos do aluno são obrigatórios. No passo Documentos você pode enviar o link para a família fazer tudo pelo celular.</p>
       </div>
       <div className="f-grid">
         <div>
@@ -127,7 +132,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
       {alertaIdade && <div className="banner-warn" role="status"><Icon name="info" size={16} /><span>{alertaIdade}</span></div>}
       {semValor && <div className="banner-warn"><Icon name="info" size={16} /><span>Não há valor cadastrado para {m.serie} ({m.turno}) em {m.ano}. <Link to="/gerencial/cadastros/turmas">Informar o valor na turma</Link>.</span></div>}
       <div><div className="f-lbl">Turno</div><Seg rotulo="Turno" itens={TURNOS.map((t) => ({ chave: t, label: t }))} valor={m.turno} desabilitado={travado || !podeGravar || !f.serie} bloqueados={turnosSem} onChange={(v) => void exec(() => salvar({ turno: v }))} /></div>
-      <div><div className="f-lbl">Como a família confirmou</div><Seg rotulo="Origem da confirmação" itens={ORIGENS.map((t) => ({ chave: t, label: t }))} valor={m.origem} desabilitado={!podeGravar} onChange={(v) => void exec(() => salvar({ origem: v }))} /></div>
+      <div><div className="f-lbl">Como a família confirmou</div><Seg rotulo="Origem da confirmação" itens={ORIGENS.map((t) => ({ chave: t, label: m.tipo === 'nova' ? t.replace('rematrícula', 'matrícula') : t }))} valor={m.origem} desabilitado={!podeGravar} onChange={(v) => void exec(() => salvar({ origem: v }))} /></div>
       <div className="stack" style={{ maxWidth: 780 }}>
         <div className={`okline${e.aluno.liberado ? '' : ' bad'}`}><Icon name={e.aluno.liberado ? 'check' : 'info'} size={15} />{e.aluno.liberado ? 'Aluno liberado para novas matrículas' : 'Aluno marcado como não liberado para novas matrículas (decisão da secretaria)'}</div>
         {e.letivo.divulgacao_valores && <div style={{ color: 'var(--muted)', fontSize: 12 }}>Valores e vagas divulgados em {e.letivo.divulgacao_valores.split('-').reverse().join('/')} (Lei 9.870/1999: mínimo de 45 dias antes do fim da matrícula).</div>}
@@ -207,12 +212,44 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
 
   const arq = (d: Estado['docs_aluno'][number]) => (
     <>
-      <input ref={(el) => { arquivos.current[`doc-${d.chave}`] = el; }} type="file" accept="application/pdf,image/*" hidden onChange={(ev) => { const file = ev.target.files?.[0]; ev.target.value = ''; if (file) void exec(async () => setE(await enviarArquivo(`/api${url}/anexos/${d.chave}?arquivo=${encodeURIComponent(file.name)}`, file)), `${d.rotulo} enviado.`); }} />
+      <input ref={(el) => { arquivos.current[`doc-${d.chave}`] = el; }} type="file" accept="application/pdf,image/*" hidden onChange={(ev) => { const file = ev.target.files?.[0]; ev.target.value = ''; if (file) void exec(async () => { setE(await enviarArquivo(`/api${url}/anexos/${d.chave}?arquivo=${encodeURIComponent(file.name)}`, file)); if (d.chave === 'historico') nav(`${telaHistorico}&conferir=1`); }, `${d.rotulo} enviado.`); }} />
       {d.arquivo && <a className="btn btn-sm" href={`/api${url}/documentos/${d.arquivo.id}/download`} target="_blank" rel="noreferrer">Ver</a>}
-      <button className="btn btn-sm" disabled={ocupado || !podeGravar || efetivada} onClick={() => arquivos.current[`doc-${d.chave}`]?.click()}><Icon name="upload" size={14} /> {d.arquivo ? 'Trocar' : 'Anexar'}</button>
+      {d.arquivo && d.chave === 'historico' && !efetivada && <Link className="btn btn-sm" to={telaHistorico}>{e.historico.anos ? 'Ver dados' : 'Conferir dados'}</Link>}
+      <button className="btn btn-sm" disabled={ocupado || !podeGravar || efetivada} onClick={() => arquivos.current[`doc-${d.chave}`]?.click()}><Icon name="upload" size={14} /> {d.arquivo?.de_ano ? 'Atualizar' : d.arquivo ? 'Trocar' : 'Anexar'}</button>
       {d.arquivo && !efetivada && <button className="lk" style={{ fontSize: 12 }} disabled={ocupado || !podeGravar} onClick={() => void exec(async () => setE(await api.del<Estado>(`${url}/anexos/${d.chave}`)))}>Remover</button>}
+      {!d.arquivo && !efetivada && (d.dispensa
+        ? <button className="lk" style={{ fontSize: 12 }} disabled={ocupado || !podeGravar} onClick={() => void exec(async () => setE(await api.del<Estado>(`${url}/dispensas/${d.chave}`)))}>Desfazer dispensa</button>
+        : <button className="btn btn-sm" aria-label={`Dispensar ${d.rotulo}`} disabled={ocupado || !podeGravar} onClick={() => setDispensa({ chave: d.chave, rotulo: d.rotulo, motivo: '', senha: '', erro: '' })}>Dispensar</button>)}
     </>
   );
+
+  async function gravarDispensa() {
+    if (!dispensa || ocupado) return;
+    flash.clear(); setOcupado(true);
+    try {
+      setE(await api.post<Estado>(`${url}/dispensas/${dispensa.chave}`, { motivo: dispensa.motivo, senha: dispensa.senha }));
+      setDispensa(null); flash.ok(`${dispensa.rotulo}: dispensa registrada.`);
+    } catch (er) { setDispensa({ ...dispensa, senha: '', erro: er instanceof Error ? er.message : 'Não foi possível registrar.' }); } finally { setOcupado(false); }
+  }
+  const modalDispensa = dispensa && (
+    <Modal title="Dispensar documento" onClose={() => !ocupado && setDispensa(null)}
+      footer={<><button className="btn" disabled={ocupado} onClick={() => setDispensa(null)}>Cancelar</button><button className="btn btn-primary" form="form-dispensa" type="submit" disabled={ocupado || dispensa.motivo.trim().length < 10 || !dispensa.senha}>{ocupado ? 'Confirmando…' : 'Confirmar dispensa'}</button></>}>
+      <form id="form-dispensa" onSubmit={(ev) => { ev.preventDefault(); void gravarDispensa(); }}>
+        {dispensa.erro && <Alert>{dispensa.erro}</Alert>}
+        <p style={{ marginTop: 0 }}>A matrícula vai seguir sem <b>{dispensa.rotulo}</b>. O motivo e o seu nome ficam na linha do tempo.</p>
+        <div className="field">
+          <label htmlFor="c-disp-motivo">Motivo da dispensa</label>
+          <textarea id="c-disp-motivo" className="input" rows={3} autoFocus maxLength={500} value={dispensa.motivo} onChange={(ev) => setDispensa({ ...dispensa, motivo: ev.target.value })} />
+          <div className="hint">Mínimo de 10 letras.</div>
+        </div>
+        <div className="field" style={{ marginTop: 12 }}>
+          <label htmlFor="c-disp-senha">Sua senha do sistema</label>
+          <input id="c-disp-senha" className="input" type="password" autoComplete="current-password" value={dispensa.senha} onChange={(ev) => setDispensa({ ...dispensa, senha: ev.target.value })} />
+        </div>
+      </form>
+    </Modal>
+  );
+  const docsPendentes = e.checks.docs_total - e.checks.docs_entregues;
 
   const passo3 = (
     <div className="cols">
@@ -221,13 +258,18 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
           <div className="stack">
             {e.docs_aluno.map((d) => (
               <div key={d.chave} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <button type="button" style={{ flex: '1 1 220px' }} className={`opt${d.ok ? ' on' : ''}`} aria-pressed={d.ok} disabled={!podeGravar} onClick={() => void exec(() => salvar({ docs_entregues: { [d.chave]: !d.ok } }))}>
-                  <span className="box" aria-hidden="true">{d.ok && <Check />}</span><span style={{ flex: 1 }}>{d.rotulo}{d.arquivo && <small style={{ display: 'block', color: 'var(--muted)', fontSize: 12 }}>{d.arquivo.nome}</small>}</span>
-                </button>
+                <div style={{ flex: '1 1 220px', cursor: 'default' }} className={`opt${d.ok ? ' on' : ''}`}>
+                  <span className="box" aria-hidden="true">{d.ok && <Check />}</span>
+                  <span style={{ flex: 1, minWidth: 0 }}>{d.rotulo}
+                    {d.arquivo && <small style={{ overflowWrap: 'anywhere' }}>{d.arquivo.de_ano ? 'Atualize se mudou.' : d.arquivo.nome}</small>}
+                    {d.dispensa && <small style={{ overflowWrap: 'anywhere' }}>Dispensado por {d.dispensa.por} em {quando(d.dispensa.em)}. Motivo: {d.dispensa.motivo}</small>}
+                  </span>
+                  <span className={`chip ${d.dispensa ? 'warn' : d.arquivo?.de_ano ? 'info' : d.ok ? 'ok' : 'danger'}`}>{d.dispensa ? 'Dispensado' : d.arquivo?.de_ano ? `De ${d.arquivo.de_ano}` : d.ok ? 'Entregue' : 'Pendente'}</span>
+                </div>
                 {arq(d)}
               </div>
             ))}
-            <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 12 }}>Marque como entregue; anexar o arquivo (PDF ou foto, até 10 MB) é opcional e já marca como entregue. Na rematrícula a família também pode enviar pelo link abaixo.</p>
+            <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 12 }}>Todos são obrigatórios: anexe o arquivo (PDF ou foto, até 10 MB) ou dispense com o motivo e a sua senha.</p>
           </div>
         <div className="card" style={{ marginTop: 12, padding: 12 }}>
           <div className="f-lbl">Ficha médica</div>
@@ -241,9 +283,8 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
             {e.ficha_medica.dados && <button className="btn" disabled={ocupado} onClick={() => void exec(() => baixar(`/api${url}/ficha-medica.docx`))}><Icon name="fileDown" size={15} /> Baixar (Word)</button>}
             <button className="btn" disabled={ocupado} onClick={() => void exec(() => baixar(`/api${url}/ficha-medica.docx?branco=1`))}><Icon name="fileDown" size={15} /> Ficha em branco</button>
           </div>
-          <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 12 }}>A família pode preencher pelo link da rematrícula. Na matrícula nova, imprima a ficha em branco ou preencha aqui com a família.</p>
+          <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 12 }}>A família pode preencher pelo link. No balcão, preencha aqui com ela ou imprima a ficha em branco.</p>
         </div>
-        {e.exige_upload && (
             <div className="card" style={{ marginTop: 12, padding: 12 }}>
               <div className="f-lbl">Link para a família</div>
               {!prontoLink && <p style={{ margin: '0 0 8px', color: 'var(--muted)', fontSize: 12.5 }}>Defina série, turno, responsável e valores (passos 1 e 2) para liberar o link.</p>}
@@ -260,7 +301,6 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
                 {e.portal.ativo && !efetivada && <button className="btn btn-danger" disabled={ocupado || !podeGravar} onClick={() => void exec(async () => setE(await api.del<Estado>(`${url}/portal`)), 'Link cancelado: o endereço enviado deixou de funcionar.')}>Cancelar link</button>}
               </div>
             </div>
-        )}
       </div>
       <div>
         <div className="f-lbl">Documentos para assinatura</div>
@@ -288,12 +328,12 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
     } finally { setOcupado(false); }
   }
   const modalLink = linkEnvio && (
-    <Modal title={linkEnvio.ok ? 'Link enviado' : 'Enviar link da rematrícula'} onClose={() => !ocupado && setLinkEnvio(null)}
+    <Modal title={linkEnvio.ok ? 'Link enviado' : `Enviar link da ${m.tipo === 'nova' ? 'matrícula' : 'rematrícula'}`} onClose={() => !ocupado && setLinkEnvio(null)}
       footer={linkEnvio.ok
         ? <button className="btn btn-primary" onClick={() => setLinkEnvio(null)}>Fechar</button>
         : <><button className="btn" disabled={ocupado} onClick={() => setLinkEnvio(null)}>Cancelar</button><button className="btn btn-accent" disabled={ocupado || !linkEnvio.destino} onClick={() => void enviarLinkEmail()}><Icon name="send" size={15} /> {ocupado ? 'Enviando…' : 'Enviar agora'}</button></>}>
       {linkEnvio.ok ? (
-        <div className="alert ok" role="status"><b>E-mail enviado com sucesso!</b><br />O link da rematrícula foi enviado para <b>{linkEnvio.ok}</b>. A família confere os dados, envia os documentos e assina. Você acompanha tudo aqui e na linha do tempo.</div>
+        <div className="alert ok" role="status"><b>E-mail enviado com sucesso!</b><br />O link foi enviado para <b>{linkEnvio.ok}</b>. A família confere os dados, envia os documentos e assina. Você acompanha tudo aqui e na linha do tempo.</div>
       ) : (
         <>
           {linkEnvio.erro && <div className="alert error" role="alert">{linkEnvio.erro}</div>}
@@ -479,7 +519,13 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
 
   const linhas: { t: string; det: string; ok: boolean; acao?: string; fn?: () => void }[] = [
     { t: 'Contrato e termos assinados', det: e.checks.assinado ? (m.assinatura_modo === 'manual' ? 'Assinatura manual conferida pela secretaria' : 'Assinados no Autentique') : 'Falta concluir a assinatura', ok: e.checks.assinado, acao: 'Ir para assinatura', fn: () => void irPara(4) },
-    { t: 'Documentos do aluno entregues', det: `${e.checks.docs_entregues} de ${e.checks.docs_total} conferidos`, ok: e.checks.docs_entregues === e.checks.docs_total, acao: 'Conferir', fn: () => void irPara(3) },
+    { t: 'Documentos do aluno', det: `${e.checks.docs_entregues} de ${e.checks.docs_total} resolvidos${e.docs_aluno.some((d) => d.dispensa) ? ` (${e.docs_aluno.filter((d) => d.dispensa).length} dispensado${e.docs_aluno.filter((d) => d.dispensa).length > 1 ? 's' : ''})` : ''}`, ok: e.checks.docs_entregues === e.checks.docs_total, acao: 'Conferir', fn: () => void irPara(3) },
+    ...(e.historico.exige || e.historico.reconferencia ? [{
+      t: e.historico.pendente ? 'Histórico escolar pendente' : 'Histórico escolar reconferido', ok: e.historico.ok && !e.historico.pendente, acao: e.historico.pendente ? 'Resolver' : 'Reconferir', fn: () => nav(telaHistorico),
+      det: e.historico.reconferencia ? `Reconferido por ${e.historico.reconferencia.por} em ${quando(e.historico.reconferencia.em)}`
+        : e.historico.em_conferencia ? 'A primeira conferência ainda não terminou'
+          : e.historico.anos ? `${e.historico.anos} ${e.historico.anos === 1 ? 'ano conferido' : 'anos conferidos'}${e.historico.conferido_por.length ? ` por ${e.historico.conferido_por.join(', ')}` : ''}. Falta quem valida a matrícula reconferir` : 'Não impede efetivar. O alerta fica para todos os usuários até ser resolvido',
+    }] : []),
     { t: 'Ficha médica preenchida', det: e.checks.ficha ? `Preenchida ${e.ficha_medica.dados?._por === 'familia' ? 'pela família' : 'na secretaria'}` : 'Falta preencher (secretaria ou família pelo link)', ok: e.checks.ficha, acao: 'Preencher', fn: () => setFichaAberta(true) },
     { t: 'Primeira parcela paga', det: e.checks.parcela ? `Confirmada em ${quando(m.parcela1_confirmada_em)}` : e.checks.cobranca ? 'Aguardando o pagamento: a confirmação chega sozinha' : 'Gere as cobranças ou confirme à mão', ok: e.checks.parcela, acao: e.checks.cobranca ? undefined : e.checks.parcela ? 'Desfazer' : 'Confirmar pagamento', fn: () => void exec(async () => setE(await api.post<Estado>(`${url}/parcela`, { confirmada: !e.checks.parcela }))) },
   ];
@@ -500,6 +546,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
       <div className="ic" aria-hidden="true"><Icon name="check" size={22} /></div>
       <div style={{ fontSize: 15, fontWeight: 600 }}>Matrícula {m.ano} efetivada.</div>
       <div style={{ color: '#3b4577' }}>{e.aluno.nome} está matriculado(a){m.serie ? ` ${nestaSerie(m.serie)}` : ''}. O contrato assinado e os termos ficam guardados na linha do tempo desta matrícula.</div>
+      {e.historico.pendente && <div><b>Histórico escolar pendente.</b> <Link to={telaHistorico}>Resolver</Link></div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button className="btn btn-primary" onClick={onConcluir}>Ver linha do tempo</button>
         <Link className="btn" to={`/academico/alunos/${e.aluno.id}/matriculas`}>Voltar às matrículas</Link>
@@ -508,16 +555,21 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   );
 
   const corpos: ReactNode[] = [passo1, passo2, passo3, m.assinatura_modo === 'manual' ? passo4Manual : passo4Auto, passo5];
-  const dicas = ['', '', 'Os documentos e a ficha médica não bloqueiam o avanço, mas a matrícula só é efetivada com todos entregues e a ficha preenchida.', e.checks.assinado ? 'Assinatura concluída.' : 'Aguardando a assinatura para continuar.', e.checks.pode_efetivar ? 'Tudo certo para efetivar.' : 'Resolva as pendências acima para efetivar.'];
-  const bloqueia = !podeGravar || ocupado || (passo === 4 && !e.checks.assinado) || (passo === 5 && !e.checks.pode_efetivar);
+  const dicas = ['', '', docsPendentes ? `Anexe ou dispense ${docsPendentes === 1 ? 'o documento pendente' : `os ${docsPendentes} documentos pendentes`} para continuar.` : e.checks.ficha ? 'Documentos completos.' : 'Documentos completos. A ficha médica ainda é exigida para efetivar.', e.checks.assinado ? 'Assinatura concluída.' : 'Aguardando a assinatura para continuar.', m.suspensao ? 'Matrícula suspensa.' : e.checks.pode_efetivar ? 'Tudo certo para efetivar.' : 'Há pendências acima.'];
+  const bloqueia = !podeGravar || ocupado || (passo === 3 && docsPendentes > 0) || (passo === 4 && !e.checks.assinado);
 
   return (
     <>
       {modalEnvio}
       {modalEmail}
+      {modalDispensa}
       {modalLink}
       {modalCancelar}
       {modalFicha}
+      {conferindo && !efetivada && (
+        <ConferenciaFinal e={e} pendencias={m.suspensao ? ['retomar a matrícula suspensa'] : linhas.filter((l) => !l.ok && !(l.t.startsWith('Histórico') && e.historico.ok)).map((l) => l.t.toLowerCase())}
+          onFechar={() => setConferindo(false)} onEstado={(n) => { setE(n); window.scrollTo({ top: 0 }); }} onEfetivada={(n) => { setConferindo(false); setE(n); flash.ok(`Matrícula ${m.ano} efetivada.`); }} />
+      )}
       <Crumbs items={[{ label: 'Secretaria', to: '/secretaria' }, { label: 'Alunos', to: '/academico/alunos' }, { label: e.aluno.nome, to: `/academico/alunos/${e.aluno.id}/matriculas` }, { label: `${m.tipo === 'nova' ? 'Matrícula' : 'Rematrícula'} ${m.ano}` }]} />
       <div className="mat-top" style={{ marginTop: 10 }}>
         <Link className="btn" to={`/academico/alunos/${e.aluno.id}/matriculas`}><Icon name="back" size={14} /> Matrículas</Link>
@@ -527,6 +579,17 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
         <button className="btn" onClick={onConcluir}>Linha do tempo</button>
       </div>
       {flash.msg && <Alert kind={flash.msg.kind} onClose={flash.clear}>{flash.msg.text}</Alert>}
+
+      {m.suspensao && !efetivada && (
+        <Alert>
+          <b>Matrícula suspensa</b> por {m.suspensao.por} em {quando(m.suspensao.em)}. Motivo: {m.suspensao.motivo}
+          <div style={{ marginTop: 6 }}>{m.suspensao.avisado_em ? `Responsável avisado em ${quando(m.suspensao.avisado_em)} (${m.suspensao.email}).` : `Responsável não avisado. ${m.suspensao.erro || ''}`}</div>
+          {podeGravar && <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            <button className="btn btn-sm" disabled={ocupado} onClick={() => void exec(async () => setE(await api.post<Estado>(`${url}/retomar`)), 'Matrícula retomada.')}>Retomar matrícula</button>
+            {!m.suspensao.avisado_em && <button className="btn btn-sm" disabled={ocupado} onClick={() => void exec(async () => setE(await api.post<Estado>(`${url}/suspensao/avisar`)))}>Enviar aviso de novo</button>}
+          </div>}
+        </Alert>
+      )}
 
       <ol className="stepper" aria-label="Passos da matrícula">
         {TITULOS.map((t, i) => {

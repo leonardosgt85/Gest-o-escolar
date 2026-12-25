@@ -1,22 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, qs } from '../../api';
 import { useSearchParams } from 'react-router-dom';
 import { Alert, Crumbs, useFlash } from '../../components/ui';
 import Icon from '../../components/Icon';
 
-type Tipo = 'conclusao' | 'escolaridade' | 'historico';
+type Tipo = 'conclusao' | 'escolaridade' | 'historico' | 'historico_medio';
+type Nivel = 'fundamental' | 'medio';
 type D = Record<string, any>;
 interface AlunoLinha { id: number; nome_completo: string; matricula: string | null; data_nascimento: string | null }
-interface Sug { aluno: { id: number; nome: string; matricula: string }; matricula: { ano: number; serie: string; turno: string; status: string } | null; conclusao: D; escolaridade: D; historico: D; disciplinas: string[]; avisos?: { conclusao?: string } }
+interface Sug { aluno: { id: number; nome: string; matricula: string }; matricula: { ano: number; serie: string; turno: string; status: string } | null; conclusao: D; escolaridade: D; historico: D; disciplinas: Record<Nivel, string[]>; historico_conferido?: Record<Nivel, D | null>; avisos?: { conclusao?: string } }
 
 const DOCS: { chave: Tipo; titulo: string; texto: string; formato: string }[] = [
   { chave: 'escolaridade', titulo: 'Atestado de Escolaridade', texto: 'Declara que o aluno está matriculado e frequenta as aulas.', formato: 'Word (.docx)' },
   { chave: 'conclusao', titulo: 'Atestado de Conclusão', texto: 'Declara que o aluno concluiu a série/etapa no ano letivo.', formato: 'Word (.docx)' },
-  { chave: 'historico', titulo: 'Histórico Escolar', texto: 'Ensino Fundamental, com notas e carga horária de cada ano.', formato: 'PDF' },
+  { chave: 'historico', titulo: 'Histórico: Ensino Fundamental', texto: 'Do 1º ao 9º ano, com notas e carga horária.', formato: 'PDF' },
+  { chave: 'historico_medio', titulo: 'Histórico: Ensino Médio', texto: 'Da 1ª à 3ª série, com notas e carga horária.', formato: 'PDF' },
 ];
 const PASSOS = ['Aluno', 'Documento', 'Dados', 'Pronto'];
-const ANOS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-const vazioAnos = () => ANOS.map(() => ({ nota: '', ch: '' }));
+const SERIES: Record<Nivel, string[]> = { fundamental: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${n}º ano`), medio: [1, 2, 3].map((n) => `${n}ª série`) };
+const nivelDe = (t: Tipo | null): Nivel => (t === 'historico_medio' ? 'medio' : 'fundamental');
+const vazioAnos = (n: Nivel) => SERIES[n].map(() => ({ nota: '', ch: '' }));
 
 function Campo({ rot, children, largo }: { rot: string; children: React.ReactNode; largo?: boolean }) {
   return <label className="rd-campo" style={largo ? { gridColumn: '1 / -1' } : undefined}><span className="f-lbl">{rot}</span>{children}</label>;
@@ -59,15 +62,17 @@ export default function RelatorioDocumentos() {
   function escolherTipo(t: Tipo) {
     if (!sug) return;
     setTipo(t); setGerado(null);
-    if (t === 'historico') {
+    if (t === 'historico' || t === 'historico_medio') {
+      const n = nivelDe(t);
+      const c = sug.historico_conferido?.[n] || {}; // anos já conferidos em "Histórico escolar"
       setD({
         ...sug.historico,
-        disciplinas: sug.disciplinas.map((nome) => ({ nome, anos: vazioAnos() })),
-        ch_total: ANOS.map(() => ''),
-        resultado: ANOS.map(() => ''),
-        trajetoria: ANOS.map(() => ({ ano: '', estabelecimento: '', cidade: '', situacao: '' })),
+        disciplinas: c.disciplinas || sug.disciplinas[n].map((nome) => ({ nome, anos: vazioAnos(n) })),
+        ch_total: c.ch_total || SERIES[n].map(() => ''),
+        resultado: c.resultado || SERIES[n].map(() => ''),
+        trajetoria: c.trajetoria || SERIES[n].map(() => ({ ano: '', estabelecimento: '', cidade: '', situacao: '' })),
       });
-    } else setD({ ...sug[t] });
+    } else setD({ ...sug[t as 'conclusao' | 'escolaridade'] });
     setPasso(3);
   }
 
@@ -89,6 +94,9 @@ export default function RelatorioDocumentos() {
     } catch (e) { flash.erro(e); } finally { setOcupado(false); }
   }
 
+  const nivel = nivelDe(tipo);
+  const ANOS = SERIES[nivel];
+  const conferido = sug?.historico_conferido?.[nivel];
   const doc = DOCS.find((x) => x.chave === tipo);
   const txt = (k: string, largo?: boolean, rot?: string, tipoInput = 'text') => (
     <Campo rot={rot || k} largo={largo}><input className="input" type={tipoInput} value={d[k] ?? ''} onChange={(e) => set(k, e.target.value)} /></Campo>
@@ -184,7 +192,7 @@ export default function RelatorioDocumentos() {
             </div>
           )}
 
-          {tipo === 'historico' && (
+          {(tipo === 'historico' || tipo === 'historico_medio') && (
             <>
               <div className="rd-grid">
                 {txt('nome', true, 'Nome do aluno')}
@@ -196,12 +204,16 @@ export default function RelatorioDocumentos() {
               </div>
 
               <h3 className="rd-h2">Notas e carga horária</h3>
-              <p className="muted" style={{ margin: '0 0 8px' }}>Digite por enquanto; depois isso virá do módulo de notas. Deixe em branco o que não se aplica.</p>
+              <p className="muted" style={{ margin: '0 0 8px' }}>
+                {conferido?.preenchidos?.length ? `Vieram do histórico conferido: ${conferido.preenchidos.join(', ')}. ` : 'Este aluno ainda não tem anos deste nível conferidos em "Histórico escolar". '}
+                Os anos feitos na CSM ainda são digitados aqui. Deixe em branco o que não se aplica.
+              </p>
+              {!!conferido?.repetidos?.length && <Alert kind="info">O aluno cursou mais de uma vez: {conferido.repetidos.join(', ')}. Aqui aparece a última vez; se precisar, cite a anterior na observação.</Alert>}
               <div className="rd-scroll">
                 <table className="rd-tab">
                   <thead>
-                    <tr><th rowSpan={2}>Disciplina</th>{ANOS.map((a) => <th key={a} colSpan={2}>{a}º ANO</th>)}<th rowSpan={2} aria-label="Remover" /></tr>
-                    <tr>{ANOS.map((a) => <><th key={`n${a}`}>Nota</th><th key={`c${a}`}>CH</th></>)}</tr>
+                    <tr><th rowSpan={2}>Disciplina</th>{ANOS.map((a) => <th key={a} colSpan={2}>{a.toUpperCase()}</th>)}<th rowSpan={2} aria-label="Remover" /></tr>
+                    <tr>{ANOS.map((a) => <Fragment key={a}><th>Nota</th><th>CH</th></Fragment>)}</tr>
                   </thead>
                   <tbody>
                     {d.disciplinas.map((r: any, i: number) => (
@@ -209,8 +221,8 @@ export default function RelatorioDocumentos() {
                         <td><input className="input rd-nome" aria-label="Disciplina" value={r.nome} onChange={(e) => setArr('disciplinas', i, { ...r, nome: e.target.value })} /></td>
                         {r.anos.map((c: any, a: number) => (
                           <>
-                            <td key={`n${a}`}><input className="input rd-cel" aria-label={`${r.nome} ${a + 1}º ano nota`} value={c.nota} onChange={(e) => setArr('disciplinas', i, { ...r, anos: r.anos.map((o: any, j: number) => (j === a ? { ...o, nota: e.target.value } : o)) })} /></td>
-                            <td key={`c${a}`}><input className="input rd-cel" aria-label={`${r.nome} ${a + 1}º ano carga horária`} value={c.ch} onChange={(e) => setArr('disciplinas', i, { ...r, anos: r.anos.map((o: any, j: number) => (j === a ? { ...o, ch: e.target.value } : o)) })} /></td>
+                            <td key={`n${a}`}><input className="input rd-cel" aria-label={`${r.nome} ${ANOS[a]} nota`} value={c.nota} onChange={(e) => setArr('disciplinas', i, { ...r, anos: r.anos.map((o: any, j: number) => (j === a ? { ...o, nota: e.target.value } : o)) })} /></td>
+                            <td key={`c${a}`}><input className="input rd-cel" aria-label={`${r.nome} ${ANOS[a]} carga horária`} value={c.ch} onChange={(e) => setArr('disciplinas', i, { ...r, anos: r.anos.map((o: any, j: number) => (j === a ? { ...o, ch: e.target.value } : o)) })} /></td>
                           </>
                         ))}
                         <td><button type="button" className="btn btn-sm" aria-label={`Remover ${r.nome}`} onClick={() => set('disciplinas', d.disciplinas.filter((_: any, j: number) => j !== i))}>×</button></td>
@@ -218,18 +230,18 @@ export default function RelatorioDocumentos() {
                     ))}
                     <tr className="rd-tot">
                       <td>Carga horária total</td>
-                      {ANOS.map((a, i) => <td key={a} colSpan={2}><input className="input rd-cel" aria-label={`Carga horária total ${a}º ano`} value={d.ch_total[i]} onChange={(e) => setArr('ch_total', i, e.target.value)} /></td>)}
+                      {ANOS.map((a, i) => <td key={a} colSpan={2}><input className="input rd-cel" aria-label={`Carga horária total ${a}`} value={d.ch_total[i]} onChange={(e) => setArr('ch_total', i, e.target.value)} /></td>)}
                       <td />
                     </tr>
                     <tr className="rd-tot">
                       <td>Resultado final</td>
-                      {ANOS.map((a, i) => <td key={a} colSpan={2}><input className="input rd-cel" placeholder="APROVADO" aria-label={`Resultado final ${a}º ano`} value={d.resultado[i]} onChange={(e) => setArr('resultado', i, e.target.value)} /></td>)}
+                      {ANOS.map((a, i) => <td key={a} colSpan={2}><input className="input rd-cel" placeholder="APROVADO" aria-label={`Resultado final ${a}`} value={d.resultado[i]} onChange={(e) => setArr('resultado', i, e.target.value)} /></td>)}
                       <td />
                     </tr>
                   </tbody>
                 </table>
               </div>
-              <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => set('disciplinas', [...d.disciplinas, { nome: '', anos: vazioAnos() }])}>+ Disciplina</button>
+              <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => set('disciplinas', [...d.disciplinas, { nome: '', anos: vazioAnos(nivel) }])}>+ Disciplina</button>
 
               <h3 className="rd-h2">Onde estudou cada ano</h3>
               <div className="rd-scroll">
@@ -241,11 +253,11 @@ export default function RelatorioDocumentos() {
                       const up = (k: string, v: string) => setArr('trajetoria', i, { ...t, [k]: v });
                       return (
                         <tr key={a}>
-                          <td>{a}º ANO</td>
-                          <td><input className="input" style={{ width: 70 }} aria-label={`Ano letivo do ${a}º ano`} value={t.ano} onChange={(e) => up('ano', e.target.value)} /></td>
-                          <td><input className="input" aria-label={`Estabelecimento do ${a}º ano`} value={t.estabelecimento} onChange={(e) => up('estabelecimento', e.target.value)} /></td>
-                          <td><input className="input" aria-label={`Cidade do ${a}º ano`} value={t.cidade} onChange={(e) => up('cidade', e.target.value)} /></td>
-                          <td><input className="input" style={{ width: 120 }} aria-label={`Situação do ${a}º ano`} value={t.situacao} onChange={(e) => up('situacao', e.target.value)} /></td>
+                          <td>{a.toUpperCase()}</td>
+                          <td><input className="input" style={{ width: 70 }} aria-label={`Ano letivo do ${a}`} value={t.ano} onChange={(e) => up('ano', e.target.value)} /></td>
+                          <td><input className="input" aria-label={`Estabelecimento do ${a}`} value={t.estabelecimento} onChange={(e) => up('estabelecimento', e.target.value)} /></td>
+                          <td><input className="input" aria-label={`Cidade do ${a}`} value={t.cidade} onChange={(e) => up('cidade', e.target.value)} /></td>
+                          <td><input className="input" style={{ width: 120 }} aria-label={`Situação do ${a}`} value={t.situacao} onChange={(e) => up('situacao', e.target.value)} /></td>
                         </tr>
                       );
                     })}

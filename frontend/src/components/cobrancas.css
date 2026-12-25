@@ -8,6 +8,12 @@
 .cob-lista .v small { display: block; color: var(--muted); font-size: 11.5px; }
 .cob-lista .chip { justify-self: start; }
 .cob-lista .acoes { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.cob-dica { margin: 10px 0; color: var(--muted); font-size: 13px; }
+.cob-pix { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.cob-pix svg { border: 1px solid var(--border); border-radius: 8px; max-width: 100%; }
+.cob-pix > div { flex: 1 1 240px; min-width: 0; }
+.cob-pix p { margin: 0 0 10px; }
+.cob-pix textarea { width: 100%; font-size: 12.5px; resize: none; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .cob-lista li { grid-template-columns: 40px 1fr auto; padding: 10px 0; }
   .cob-lista .acoes { grid-column: 1 / -1; justify-content: flex-start; }

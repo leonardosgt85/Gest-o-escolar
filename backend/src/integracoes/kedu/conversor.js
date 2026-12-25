@@ -2,12 +2,14 @@
 import { soDigitos } from '../../util.js';
 
 const meiaNoiteBrasilia = (iso) => `${iso}T03:00:00.000Z`;
+// A Kedu recusa hífen no nome do responsável (no do aluno aceita): sinais viram espaço só no envio; cadastro e contrato não mudam.
+export const nomeAceito = (s) => String(s ?? '').normalize('NFC').replace(/[^\p{L}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
 const soData = (v) => (v ? String(v).slice(0, 10) : null);
 
 export const FORMAS_NA_ESCOLA = { dinheiro: 'DINHEIRO', pix_escola: 'PIX_ESCOLA', maquineta_escola: 'MAQUINETA_ESCOLA' };
 
 export const paraResponsavel = (p) => ({
-  name: p.nome, cpf: soDigitos(p.cpf), email: p.email, zipCode: soDigitos(p.cep), street: p.rua, number: p.numero,
+  name: nomeAceito(p.nome), cpf: soDigitos(p.cpf), email: p.email, zipCode: soDigitos(p.cep), street: p.rua, number: p.numero,
   complement: p.complemento || undefined, district: p.bairro, city: p.cidade, state: p.uf, country: 'Brasil',
 });
 

@@ -43,7 +43,24 @@ export async function cancelarPlano(ref, motivo) {
 export const baixaManual = async (dados) => { await executar('mutation($d: ManualPaymentDataInput!) { manualPayment(data: $d) }', { d: paraBaixa(dados) }); };
 export const enderecoBoleto = async (ref) => (await executar('query($d: GetBillingDataInput!) { billingDocumentUrl(data: $d) }', { d: { refId: ref } })).billingDocumentUrl;
 
+/* ---------- cartão (link de pagamento) ---------- */
+// A Kedu responde só true/false ao criar: o endereço vem da consulta dos links da cobrança.
+export async function linksDaCobranca(codigo) {
+  const d = await executar('query($b: Int!) { paymentLinksByBilling(billingId: $b, take: 10, order: [{ id: DESC }]) { items { refId url paymentStatus deleted expirationDate } } }', { b: codigo });
+  return (d.paymentLinksByBilling?.items || []).filter((l) => !l.deleted).map((l) => ({ ref: l.refId, url: l.url, aberto: l.paymentStatus === 'WAITING', expira: l.expirationDate }));
+}
+export async function criarLinkCartao({ codigo, expira }) {
+  const d = await executar('mutation($d: AddPaymentLinkDataInput!) { addPaymentLink(data: $d) }', { d: { billingIds: [codigo], maxParcels: 1, linkExpiration: expira } });
+  return d.addPaymentLink === true;
+}
+export const cancelarLinkCartao = async (ref, motivo) => { await executar('mutation($d: CancelPaymentLinkDataInput!) { cancelPaymentLink(data: $d) }', { d: { refId: ref, cancellationDescription: motivo } }); };
+
 /* ---------- conferência da conexão (somente leitura) ---------- */
 export const listarEscolas = async () => (await executar('query { companies(take: 20) { totalCount items { id name } } }')).companies;
 export const listarIntegracoes = async () => (await executar('query { financialIntegrations(take: 20) { totalCount items { id description chargeMethodType environmentType } } }')).financialIntegrations;
 export const listarCentrosDeCusto = async () => (await executar('query { costCenters(take: 50) { totalCount items { id name companyId garantivel } } }')).costCenters;
+/** Diagnóstico do Pix: a integração tem chave cadastrada? As últimas cobranças vieram com código? */
+export const chavesPix = async () => (await executar('query { financialIntegrations(take: 20) { items { id pixCode } } }')).financialIntegrations;
+export const ultimasCobrancas = async () => (await executar('query($w: BillingFilterInput, $o: [BillingSortInput!]) { billings(take: 3, where: $w, order: $o) { items { id billingStatus pixCode } } }', { w: { paymentPlan: { companyId: { eq: config.kedu.empresaId } } }, o: [{ id: 'DESC' }] })).billings;
+/** Juros, multa e cartão são definidos na escola, dentro da Kedu. */
+export const regrasDaEscola = async () => (await executar('query { companies(take: 20) { items { id interestValue fineValue paymentLink { maxParcels maxExpirationDays tax chargeMethodTypes } } } }')).companies;

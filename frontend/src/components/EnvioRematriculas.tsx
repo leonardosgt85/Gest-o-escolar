@@ -4,7 +4,7 @@ import Icon from './Icon';
 import { Alert, Modal } from './ui';
 import { TURNOS, quando } from '../lib/matriculas';
 
-interface Linha { aluno_id: number; nome: string; situacao: 'apto' | 'fora'; motivo?: string; responsavel?: string; email?: string; serie?: string | null; turno?: string | null; tem_matricula?: boolean; ja_enviado?: string | null }
+interface Linha { aluno_id: number; nome: string; situacao: 'apto' | 'fora'; motivo?: string; responsavel?: string; email?: string; serie?: string | null; turno?: string | null; tem_matricula?: boolean; tipo?: string; ja_enviado?: string | null }
 interface Previa { ano: number; email_configurado: boolean; series: string[]; precos: { serie: string; turno: string }[]; linhas: Linha[] }
 interface Res { aluno_id: number; ok: boolean; erro?: string; email?: string }
 type Sel = { marcado: boolean; serie: string; turno: string };
@@ -69,8 +69,10 @@ export default function EnvioRematriculas({ onClose, alunoId, nomeAluno }: { onC
       ? <><button className="btn" onClick={() => setFase('lista')}>Voltar</button><button className="btn btn-accent" onClick={() => void enviar()}><Icon name="send" size={15} /> Enviar {escolhidos.length} e-mail{escolhidos.length === 1 ? '' : 's'} agora</button></>
       : fase === 'fim' ? <button className="btn btn-primary" onClick={onClose}>Fechar</button> : null;
 
+  const nova = !!alunoId && p?.linhas[0]?.tipo === 'nova';
+  const nomeLink = nova ? 'matrícula' : 'rematrícula';
   return (
-    <Modal wide title={alunoId ? `Link de rematrícula${p ? ` ${p.ano}` : ''} — ${nomeAluno || 'aluno'}` : p ? `Links de rematrícula ${p.ano}` : 'Links de rematrícula'} onClose={() => fase !== 'enviando' && onClose()} footer={rodape}>
+    <Modal wide title={alunoId ? `Link de ${nomeLink}${p ? ` ${p.ano}` : ''} — ${nomeAluno || 'aluno'}` : p ? `Links de rematrícula ${p.ano}` : 'Links de rematrícula'} onClose={() => fase !== 'enviando' && onClose()} footer={rodape}>
       {erro && <Alert kind="error">{erro}</Alert>}
       {!p && !erro && <p>Carregando alunos…</p>}
       {p && fase === 'lista' && (
@@ -111,7 +113,7 @@ export default function EnvioRematriculas({ onClose, alunoId, nomeAluno }: { onC
       )}
       {p && fase === 'confirmar' && (
         <div className="alert info" role="alert">
-          Você vai enviar <b>{escolhidos.length}</b> e-mail{escolhidos.length === 1 ? '' : 's'} com o link de rematrícula {p.ano} aos responsáveis. Para quem ainda não tem matrícula {p.ano}, ela será criada agora. Os e-mails saem de imediato e não podem ser desfeitos (cada link pode ser cancelado depois, na matrícula).
+          Você vai enviar <b>{escolhidos.length}</b> e-mail{escolhidos.length === 1 ? '' : 's'} com o link de {nomeLink} {p.ano} aos responsáveis. Para quem ainda não tem matrícula {p.ano}, ela será criada agora. Os e-mails saem de imediato e não podem ser desfeitos (cada link pode ser cancelado depois, na matrícula).
           {escolhidos.some((l) => l.ja_enviado) && <><br /><b>{escolhidos.filter((l) => l.ja_enviado).length}</b> já receberam antes e receberão de novo.</>}
         </div>
       )}

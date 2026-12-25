@@ -3,11 +3,12 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { brl } from '../lib/matriculas';
 import Icon from './Icon';
+import QrCode from './QrCode';
 import { Alert, Modal, useFlash } from './ui';
 import './cobrancas.css';
 
 interface Parcela { id: number; numero: number; vencimento: string; valor: number; status: string; linha_digitavel: string | null; pix: string | null; valor_pago: number | null; pago_em: string | null; forma: string | null }
-export interface DadosCobranca { ligada: boolean; ambiente: 'sandbox' | 'producao'; situacao: 'criando' | 'ativo' | null; sincronizado_em: string | null; parcelas: Parcela[] }
+export interface DadosCobranca { ligada: boolean; ambiente: 'sandbox' | 'producao'; cartao: boolean; situacao: 'criando' | 'ativo' | null; sincronizado_em: string | null; parcelas: Parcela[] }
 
 const STATUS: Record<string, [string, string]> = {
   PAID: ['Paga', 'ok'], PENDING: ['Em aberto', 'info'], AWAITING_REGISTRATION: ['Registrando', 'mute'], AWAITING_GENERATION: ['Gerando', 'mute'], OVERDUE: ['Vencida', 'danger'], EXPIRED: ['Vencida', 'danger'],
@@ -25,6 +26,8 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
   const [ocupado, setOcupado] = useState(false);
   const [cancelando, setCancelando] = useState<string | null>(null);
   const [escola, setEscola] = useState<{ p: Parcela; forma: string; motivo: string } | null>(null);
+  const [pix, setPix] = useState<{ p: Parcela; copiado: boolean } | null>(null);
+  const [cartao, setCartao] = useState<{ p: Parcela; url: string; copiado: boolean } | null>(null);
   const [todas, setTodas] = useState(false);
   const [erroModal, setErroModal] = useState('');
   const url = `/matriculas/${matriculaId}/cobrancas`;
@@ -52,8 +55,17 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
     flash.clear(); setErroModal(''); setOcupado(true);
     try { aplicar(await fn()); setCancelando(null); setEscola(null); flash.ok(ok); mudou.current(); } catch (e) { if (modal) setErroModal((e as Error).message); else flash.erro(e); } finally { setOcupado(false); }
   }
-  async function copiar(texto: string, nome: string) {
-    try { await navigator.clipboard.writeText(texto); flash.ok(`${nome} copiado.`); } catch { flash.erro(new Error('O navegador não deixou copiar.')); }
+  async function abrirCartao(p: Parcela) {
+    flash.clear(); setOcupado(true);
+    try { const r = await api.post<{ url: string }>(`${url}/${p.id}/cartao`); setCartao({ p, url: r.url, copiado: false }); } catch (e) { flash.erro(e); } finally { setOcupado(false); }
+  }
+  async function copiarCartao() {
+    if (!cartao) return;
+    try { await navigator.clipboard.writeText(cartao.url); setCartao({ ...cartao, copiado: true }); } catch { document.querySelector<HTMLInputElement>('#cob-cartao')?.select(); }
+  }
+  async function copiarPix() {
+    if (!pix?.p.pix) return;
+    try { await navigator.clipboard.writeText(pix.p.pix); setPix({ ...pix, copiado: true }); } catch { document.querySelector<HTMLTextAreaElement>('#cob-pix')?.select(); } // sem permissão: deixa selecionado para copiar à mão
   }
   async function abrirBoleto(p: Parcela) {
     const aba = window.open('', '_blank'); // abre já no clique, senão o navegador bloqueia
@@ -88,8 +100,9 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
                 <span className="v"><b>{brl(p.valor)}</b><small>{p.status === 'PAID' ? `paga em ${dia(p.pago_em)}` : `vence em ${dia(p.vencimento)}`}</small></span>
                 <span className={`chip ${kind}`}>{rotulo}</span>
                 <span className="acoes">
-                  {aberta && p.pix && <button className="btn btn-sm" aria-label={`Copiar Pix da parcela ${p.numero}`} onClick={() => void copiar(p.pix!, 'Pix')}>Copiar Pix</button>}
+                  {aberta && p.pix && <button className="btn btn-sm" aria-label={`Ver Pix da parcela ${p.numero}`} onClick={() => setPix({ p, copiado: false })}>Pix</button>}
                   {aberta && <button className="btn btn-sm" aria-label={`Abrir boleto da parcela ${p.numero}`} onClick={() => void abrirBoleto(p)}>Boleto</button>}
+                  {aberta && d.cartao && podeGravar && <button className="btn btn-sm" aria-label={`Cartão da parcela ${p.numero}`} disabled={ocupado} onClick={() => void abrirCartao(p)}>Cartão</button>}
                   {aberta && podeGravar && <button className="lk" aria-label={`Parcela ${p.numero} recebida na escola`} disabled={ocupado} onClick={() => { setErroModal(''); setEscola({ p, forma: '', motivo: '' }); }}>Recebido na escola</button>}
                 </span>
               </li>
@@ -97,7 +110,27 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
           })}
         </ul>
       )}
+      {d.parcelas.some((p) => ABERTAS.includes(p.status)) && <p className="cob-dica">Senha do boleto: os 5 primeiros números do CPF do responsável.{d.parcelas.some((p) => ABERTAS.includes(p.status) && !p.pix) && (d.parcelas.some((p) => ABERTAS.includes(p.status) && p.pix) ? ' Algumas parcelas estão sem Pix: a Kedu não enviou o código delas.' : ' O Pix ainda não foi enviado pela Kedu; quando chegar, o botão "Pix" aparece em cada parcela.')}</p>}
       {d.parcelas.length > 3 && <button className="lk" aria-expanded={todas} onClick={() => setTodas(!todas)}>{todas ? 'Mostrar só as primeiras' : `Ver as ${d.parcelas.length} parcelas (${pagas} paga${pagas === 1 ? '' : 's'})`}</button>}
+      {cartao && (
+        <Modal title={`Cartão: parcela ${cartao.p.numero}/${d.parcelas.length}`} onClose={() => setCartao(null)} footer={<><button className="btn" onClick={() => setCartao(null)}>Fechar</button><a className="btn" href={cartao.url} target="_blank" rel="noreferrer">Abrir</a><button className="btn btn-primary" autoFocus onClick={() => void copiarCartao()}>{cartao.copiado ? 'Link copiado' : 'Copiar link'}</button></>}>
+          <p style={{ marginTop: 0 }}><b>{brl(cartao.p.valor)}</b>, à vista. Envie este link à família para pagar com cartão de crédito:</p>
+          <input id="cob-cartao" className="input" style={{ width: '100%' }} readOnly aria-label="Link do cartão" value={cartao.url} onFocus={(e) => e.target.select()} />
+        </Modal>
+      )}
+      {pix?.p.pix && (
+        <Modal title={`Pix da parcela ${pix.p.numero}/${d.parcelas.length}`} onClose={() => setPix(null)} footer={<><button className="btn" onClick={() => setPix(null)}>Fechar</button><button className="btn btn-primary" autoFocus onClick={() => void copiarPix()}>{pix.copiado ? 'Código copiado' : 'Copiar código'}</button></>}>
+          <div className="cob-pix">
+            <QrCode texto={pix.p.pix} rotulo={`QR Code Pix da parcela ${pix.p.numero}`} />
+            <div>
+              <p><b>{brl(pix.p.valor)}</b><br />vence em {dia(pix.p.vencimento)}</p>
+              <p>No aplicativo do banco, escaneie o QR Code ou use o Pix copia e cola:</p>
+              <textarea id="cob-pix" className="input" rows={4} readOnly aria-label="Código Pix copia e cola" value={pix.p.pix} onFocus={(e) => e.target.select()} />
+              <p className="cob-dica" role="status">{pix.copiado ? 'Copiado. É só colar no aplicativo do banco.' : 'O pagamento é confirmado sozinho aqui.'}</p>
+            </div>
+          </div>
+        </Modal>
+      )}
       {cancelando !== null && (
         <Modal title="Cancelar cobranças" onClose={() => !ocupado && setCancelando(null)} footer={<><button className="btn" disabled={ocupado} onClick={() => setCancelando(null)}>Voltar</button><button className="btn btn-danger" disabled={ocupado || cancelando.trim().length < 5} onClick={() => void exec(() => api.post(`${url}/cancelar`, { motivo: cancelando }), 'Cobranças canceladas.', true)}>{d.parcelas.length ? `Cancelar ${d.parcelas.length} parcelas` : 'Desistir da geração'}</button></>}>
           {erroModal && <Alert kind="error">{erroModal}</Alert>}

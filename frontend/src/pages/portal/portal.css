@@ -17,3 +17,13 @@
 .pt-grow{flex:1;font-size:14px}.pt-dot{width:12px;height:12px;border-radius:50%;background:#f5c800;flex:none}.pt-dot.ok{background:#1a8a4a}
 .pt-alert{padding:12px;border-radius:8px;margin:10px 0;font-size:14px}.pt-alert.err{background:#fde8e8;color:#8a1c1c}.pt-alert.ok{background:#e3f6ea;color:#1a5a35}
 .pt-foot{text-align:center;color:#5d6685;font-size:12px;margin-top:20px}.pt-fatal{text-align:center}
+.pt-links{background:#fff8dc;border:1px solid #f0d060;border-radius:10px;padding:14px;margin:4px 0 12px;font-size:14.5px;line-height:1.45}.pt-links p{margin:6px 0 0}.pt-contato{overflow-wrap:anywhere}
+.pt-valor{font-size:15px;margin:4px 0 12px}
+.pt-formas{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.pt-formas button{flex:1 1 130px;min-height:46px;font:inherit;font-size:14px;font-weight:600;border:1px solid #c3cae4;border-radius:8px;background:#fff;color:#0d1a6e;cursor:pointer}.pt-formas button.on{background:#0d1a6e;border-color:#0d1a6e;color:#fff}
+.pt-pix{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}.pt-pix>div{flex:1 1 230px;min-width:0}.pt-pix svg{border:1px solid #d9deee;border-radius:8px}
+.pt-codigo{width:100%;box-sizing:border-box;font:inherit;font-size:12.5px;padding:10px;border:1px solid #c3cae4;border-radius:8px;resize:none;overflow-wrap:anywhere;color:#1c2447;background:#f8f9fd}
+.pre .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pre .grid .field{grid-column:auto;min-width:0}.pre .grid .span-2,.pre .grid .span-4{grid-column:1/-1}.pre .input{min-height:44px;font-size:16px}
+.pre-h3{font-size:14px;color:#0d1a6e;margin:18px 0 8px}.pre-ciente{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:6px 0 14px}.pre-ciente input{width:20px;height:20px;flex:none;margin-top:1px}
+.pre-salvo{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);background:#1c2447;color:#fff;font-size:12.5px;border-radius:99px;padding:6px 14px}.pre-salvo:empty{display:none}.pre-salvo.erro{background:#8a1c1c}
+@media (max-width:420px){.pre .grid{grid-template-columns:minmax(0,1fr)}}
+.pre-cupom label{display:block;font-size:12px;font-weight:600;color:#5d6685;margin:10px 0 4px}.pre-cupom>div{display:flex;gap:8px}.pre-cupom .input{flex:1;min-width:0}.pre-cupom .pt-btn{margin:0}.pre-cupom.ok{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#e3f6ea;color:#1a5a35;border-radius:8px;padding:8px 12px;margin-top:10px;font-size:14px}

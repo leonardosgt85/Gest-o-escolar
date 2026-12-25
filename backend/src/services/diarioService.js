@@ -1,6 +1,6 @@
 // Diário de classe por turma (sala) × disciplina: chamada, provas (P.M., P.B., Simulado) e média geral simples.
 import { db } from '../db.js';
-import { HttpError } from '../util.js';
+import { HttpError, likeSeguro, semAcento, semAcentoSql } from '../util.js';
 import * as calendario from './calendarioService.js';
 import * as notasSvc from './notasService.js';
 
@@ -30,6 +30,18 @@ export async function minhasTurmas(ctx, ano) {
     q.whereExists(db('usuario_disciplinas as ud').whereRaw('ud.disciplina_id = d.id').where('ud.usuario_id', e.uid));
   }
   return q;
+}
+
+/** Anos com turma e, com busca, os alunos das turmas que este usuário vê. A turma vem da matrícula do ano (é uma só). */
+export const anosComTurma = async () => (await db('turmas').where({ ativo: true }).distinct('ano').orderBy('ano', 'desc')).map((x) => x.ano);
+export async function buscarAlunos(ctx, ano, termo) {
+  const t = semAcento(termo).trim();
+  if (t.length < 2) return [];
+  const turmas = [...new Set((await minhasTurmas(ctx, ano)).map((x) => x.turma_id))];
+  return db('matriculas as m').join('alunos as a', 'a.id', 'm.aluno_id').join('turmas as t', 't.id', 'm.turma_id')
+    .where('m.ano', ano).whereIn('m.status', ['ativa', 'concluida']).whereNull('a.excluido_em').whereIn('m.turma_id', turmas)
+    .where((b) => b.whereRaw(`${semAcentoSql('a.nome_completo')} like ?`, [`%${likeSeguro(t)}%`]).orWhereRaw("coalesce(a.matricula, '') like ?", [`%${likeSeguro(t)}%`]))
+    .select('a.id', 'a.nome_completo', 'a.matricula', 'm.turma_id', 't.serie', 't.nome as turma', 't.turno').orderBy('a.nome_completo').limit(8);
 }
 
 async function contexto(ctx, turmaId, disciplinaId, { lancar = false } = {}) {
@@ -179,6 +191,7 @@ export async function dadosMensais(ctx, turmaId, disciplinaId, ano, mes) {
   if (!Number.isInteger(a) || a < 2000 || a > 2100) throw new HttpError(400, 'Ano inválido.');
   if (!Number.isInteger(m) || m < 1 || m > 12) throw new HttpError(400, 'Mês inválido.');
   const c = await contexto(ctx, turmaId, disciplinaId);
+  if (c.turma.ano !== a) throw new HttpError(400, `Esta turma é de ${c.turma.ano}, não de ${a}.`);
   const ini = `${a}-${String(m).padStart(2, '0')}-01`;
   const dias = new Date(a, m, 0).getDate();
   const fim = `${a}-${String(m).padStart(2, '0')}-${String(dias).padStart(2, '0')}`;
