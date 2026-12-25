@@ -10,7 +10,7 @@ import { Alert, Modal, useFlash } from './ui';
 import './cobrancas.css';
 
 interface Recebimento extends Validacao { id: number; situacao: 'aguardando' | 'concluida' | 'verificar'; valor: number; data: string; forma: string; comprovante: string | null; observacao: string | null; erro: string | null; por: string | null; em: string }
-interface Parcela { recebimento: Recebimento | null; comprovante: Comprovante | null; id: number; numero: number; vencimento: string; valor: number; integral: number; desconto: number; garantida: boolean; status: string; linha_digitavel: string | null; pix: string | null; valor_pago: number | null; pago_em: string | null; forma: string | null }
+interface Parcela { recebimento: Recebimento | null; comprovante: Comprovante | null; id: number; numero: number; vencimento: string; segunda_via: string | null; valor: number; integral: number; desconto: number; garantida: boolean; status: string; linha_digitavel: string | null; pix: string | null; valor_pago: number | null; pago_em: string | null; forma: string | null }
 interface NaKedu { situacao: 'pendente' | 'enviada' | 'concluida' | 'verificar' | 'cancelando' | null; registro: string | null; erro: string | null; tenta_sozinho: boolean; documento: 'PENDING_VALIDATION' | 'VALIDATED' | 'DENIED' | null; documento_motivo: string | null; garantia_possivel: boolean }
 export interface DadosCobranca { kedu: NaKedu | null; ligada: boolean; ambiente: 'sandbox' | 'producao'; cartao: boolean; situacao: 'criando' | 'ativo' | null; sincronizado_em: string | null; parcelas: Parcela[] }
 
@@ -160,7 +160,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
             return (
               <li key={p.id} className={p.numero === 1 ? 'prim' : ''}>
                 <span className="n">{p.numero}/{d.parcelas.length}</span>
-                <span className="v"><b>{brl(r?.valor ?? p.valor)}</b><small>{r ? `recebida em ${dia(r.data)}` : p.status === 'PAID' ? `paga em ${dia(p.pago_em)}` : k ? `boleto pago em ${dia(k.data)}` : `vence em ${dia(p.vencimento)}`}</small></span>
+                <span className="v"><b>{brl(r?.valor ?? p.valor)}</b><small>{r ? `recebida em ${dia(r.data)}` : p.status === 'PAID' ? `paga em ${dia(p.pago_em)}` : k ? `boleto pago em ${dia(k.data)}` : p.segunda_via ? `2ª via vence em ${dia(p.segunda_via)}` : `vence em ${dia(p.vencimento)}`}</small></span>
                 {r ? <SeloBaixa v={r} desde={r.em} /> : k ? <SeloBaixa v={k} desde={k.em} /> : <span className={`chip ${kind}`}>{rotulo}</span>}
                 <span className="acoes">
                   {aberta && p.pix && <button className="btn btn-sm" aria-label={`Ver Pix da parcela ${p.numero}`} onClick={() => setPix({ p, copiado: false })}>Pix</button>}
@@ -192,7 +192,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
           <div className="cob-pix">
             <QrCode texto={pix.p.pix} rotulo={`QR Code Pix da parcela ${pix.p.numero}`} />
             <div>
-              <p><b>{brl(pix.p.valor)}</b><br />vence em {dia(pix.p.vencimento)}</p>
+              <p><b>{brl(pix.p.valor)}</b><br />vence em {dia(pix.p.segunda_via || pix.p.vencimento)}</p>
               <p>No aplicativo do banco, escaneie o QR Code ou use o Pix copia e cola:</p>
               <textarea id="cob-pix" className="input" rows={4} readOnly aria-label="Código Pix copia e cola" value={pix.p.pix} onFocus={(e) => e.target.select()} />
               <p className="cob-dica" role="status">{pix.copiado ? 'Copiado. É só colar no aplicativo do banco.' : 'O pagamento é confirmado sozinho aqui.'}</p>

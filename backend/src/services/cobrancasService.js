@@ -87,7 +87,7 @@ export async function listar(id) {
     situacao: p?.status || null,
     sincronizado_em: p?.sincronizado_em || null,
     kedu: await naKedu.resumo(id, p),
-    parcelas: itens.map((c) => ({ id: c.id, numero: c.numero, vencimento: c.vencimento, valor: Number(c.desconto) > 0 && c.status === 'PAID' && c.valor_pago != null ? Number(c.valor_pago) : valorNoDia(c), integral: Number(c.valor), desconto: Number(c.desconto), garantida: c.garantida, status: c.status, linha_digitavel: ocupada(c) ? null : c.linha_digitavel, pix: ocupada(c) ? null : c.pix, valor_pago: c.valor_pago == null ? null : Number(c.valor_pago), pago_em: c.pago_em, forma: c.forma, recebimento: rec(recs.get(c.id)), comprovante: comp.publico(comps.get(c.id)) })),
+    parcelas: itens.map((c) => ({ id: c.id, numero: c.numero, vencimento: c.vencimento, segunda_via: c.segunda_via, valor: Number(c.desconto) > 0 && c.status === 'PAID' && c.valor_pago != null ? Number(c.valor_pago) : valorNoDia(c), integral: Number(c.valor), desconto: Number(c.desconto), garantida: c.garantida, status: c.status, linha_digitavel: ocupada(c) ? null : c.linha_digitavel, pix: ocupada(c) ? null : c.pix, valor_pago: c.valor_pago == null ? null : Number(c.valor_pago), pago_em: c.pago_em, forma: c.forma, recebimento: rec(recs.get(c.id)), comprovante: comp.publico(comps.get(c.id)) })),
   };
 }
 
@@ -103,7 +103,7 @@ export async function vinculo(tipo, localId, criar) {
 /** Aluno na Kedu, ligado a este responsável: quem assina pode mudar de um ano para o outro. */
 export async function vinculoDoAluno(aluno, responsavelRef) {
   let novo = false;
-  const ref = await vinculo('aluno', aluno.id, () => { novo = true; return kedu.incluirDependente(aluno, responsavelRef); });
+  const ref = await vinculo('aluno', aluno.id, async () => { novo = true; return (await kedu.acharDependente(aluno.nome_completo, responsavelRef)) || kedu.incluirDependente(aluno, responsavelRef); });
   if (!novo) await kedu.ligarResponsavel(ref, responsavelRef);
   return ref;
 }
@@ -168,7 +168,7 @@ export async function gerar(id, usuarioId, { semGarantia = false } = {}) {
 }
 
 const campos = (c) => ({
-  garantida: c.garantida,
+  garantida: c.garantida, segunda_via: c.segunda_via,
   vencimento: c.vencimento, valor: c.valor, status: c.status, ref_id: c.ref, linha_digitavel: c.linha_digitavel, pix: c.pix,
   valor_pago: c.valor_pago, pago_em: c.pago_em, forma: c.forma, updated_at: new Date(),
 });
@@ -267,6 +267,7 @@ export async function cancelar(id, motivo, usuarioId) {
       const p = await planoVivo(id);
       if (p?.status !== 'criando' || p.ambiente !== kedu.ambiente()) throw new HttpError(409, 'A situação mudou. Atualize a página.');
       const remoto = p.garantido ? await naKedu.planoDoContrato(id) : await kedu.planoPorIdentificador(p.identificador);
+      if (!remoto && p.garantido && await naKedu.gerandoParcelas(id)) throw new HttpError(409, 'A Kedu ainda pode estar gerando estas parcelas. Espere alguns minutos e tente de novo.');
       if (remoto) {
         const r = await kedu.cancelarPlano(remoto.ref, texto.slice(0, 200));
         if (r.falhas) throw new HttpError(502, 'A Kedu não cancelou todas as parcelas. Tente de novo.');
@@ -549,7 +550,7 @@ export async function paraFamilia(id) {
   const recebida = !!c && !!(await recebimentoVivo(c.id));
   return {
     teste: kedu.ambiente() !== 'producao', cartao: config.kedu.cartao,
-    parcela: c ? { valor: valorNoDia(c), integral: Number(c.valor), desconto: Number(c.desconto), vencimento: c.vencimento, recebida, comprovante: analise ? { data: comprovante.data, prazo: comprovante.prazo, verificar: !comp.valeProvisorio(comprovante) } : null, aberta: !recebida && !comprovante && ABERTAS.includes(c.status), registrando: c.status === 'AWAITING_REGISTRATION', pix: recebida || comprovante ? null : c.pix, linha_digitavel: recebida || comprovante ? null : c.linha_digitavel } : null,
+    parcela: c ? { valor: valorNoDia(c), integral: Number(c.valor), desconto: Number(c.desconto), vencimento: c.segunda_via || c.vencimento, recebida, comprovante: analise ? { data: comprovante.data, prazo: comprovante.prazo, verificar: !comp.valeProvisorio(comprovante) } : null, aberta: !recebida && !comprovante && ABERTAS.includes(c.status), registrando: c.status === 'AWAITING_REGISTRATION', pix: recebida || comprovante ? null : c.pix, linha_digitavel: recebida || comprovante ? null : c.linha_digitavel } : null,
   };
 }
 export async function primeiraParcela(id) {
@@ -562,13 +563,4 @@ export async function atualizarParaFamilia(id) {
   if (p?.status !== 'ativo' || p.ambiente !== kedu.ambiente() || !kedu.ligada()) return;
   if (p.sincronizado_em && Date.now() - new Date(p.sincronizado_em) < 10_000) return;
   await sincronizar(id, null);
-}
-
-/* ---------- avisos (webhook) ---------- */
-export async function processarAviso(corpo) {
-  const refs = kedu.deAviso(corpo);
-  if (!refs.length) return 0;
-  const l = await db('cobrancas as c').join('cobranca_planos as p', 'p.id', 'c.plano_id').whereIn('c.ref_id', refs).where({ 'p.status': 'ativo', 'p.ambiente': kedu.ambiente() }).distinct('p.matricula_id');
-  for (const x of l) await sincronizar(x.matricula_id, null);
-  return l.length;
 }

@@ -4,6 +4,7 @@ import { likeSeguro, semAcento, semAcentoSql } from '../util.js';
 import * as kedu from '../integracoes/kedu/index.js';
 import { COMPROVANTE_VENCIDO } from './alunoRelatorioService.js';
 import { resumoBaixas, sincronizar } from './cobrancasService.js';
+import { contarDivergencias as relacaoKedu } from './keduRelacaoService.js';
 import { pendencias as historicoPendente } from './historicoService.js';
 import { inadimplentes, paraConsultar } from './inadimplenciaService.js';
 import { aguardando as preCadastrosAguardando } from './preCadastroService.js';
@@ -57,12 +58,12 @@ export async function dashboard(permissoes) {
   const pode = (k) => (permissoes[k] ?? 0) >= 1;
   const ano = (await db('anos_letivos').where({ ativo: true }).max('ano as ano').first())?.ano || Number(hoje().slice(0, 4));
   const doAno = () => db('matriculas as m').join('alunos as a', 'a.id', 'm.aluno_id').whereNull('a.excluido_em').where({ 'm.ano': ano });
-  const [grupos, baixas, inad, pre, historico, material, matriculados, andamento, semTurma] = await Promise.all([
+  const [grupos, baixas, inad, pre, historico, material, matriculados, andamento, semTurma, relacao] = await Promise.all([
     contarGrupos(), resumoBaixas(), inadimplentes(), pode('academico.alunos.inclusao') ? preCadastrosAguardando() : null, historicoPendente(), pode('academico.itens') ? materialEmAberto(ano) : null,
-    contar(doAno().where({ 'm.status': 'ativa' })), contar(doAno().whereIn('m.status', ANDAMENTO)), contar(doAno().where({ 'm.status': 'ativa' }).whereNull('m.turma_id')),
+    contar(doAno().where({ 'm.status': 'ativa' })), contar(doAno().whereIn('m.status', ANDAMENTO)), contar(doAno().where({ 'm.status': 'ativa' }).whereNull('m.turma_id')), relacaoKedu(),
   ]);
   return {
-    ano, matriculas: grupos, baixas, inadimplentes: { alunos: inad.alunos, parcelas: inad.parcelas, total: inad.total, confirmados: inad.itens.filter((x) => x.situacao === 'confirmada').length, divergencias: inad.divergencias }, pre_cadastros: pre, historico: historico.length, material,
+    ano, matriculas: grupos, baixas, inadimplentes: { alunos: inad.alunos, parcelas: inad.parcelas, total: inad.total, confirmados: inad.itens.filter((x) => x.situacao === 'confirmada').length, divergencias: inad.divergencias }, pre_cadastros: pre, historico: historico.length, material, relacao_kedu: relacao,
     informativo: { matriculados, andamento, sem_turma: semTurma },
   };
 }

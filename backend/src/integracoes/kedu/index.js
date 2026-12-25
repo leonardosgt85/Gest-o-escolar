@@ -6,7 +6,7 @@ import { HttpError } from '../../util.js';
 export * from './operacoes.js';
 export * from './matriculas.js';
 export { entrar } from './cliente.js';
-export { FORMAS_NA_ESCOLA, chaveDaSerie, deAviso, ehEstaBaixa, faltaRegistro, nivelDaSerie, turnoDaKedu } from './conversor.js';
+export { FORMAS_NA_ESCOLA, chaveDaSerie, deAviso, ehEstaBaixa, faltaRegistro, mesmoEndereco, mesmoResponsavel, nivelDaSerie, nomeAceito, turnoDaKedu } from './conversor.js';
 
 export const ambiente = () => config.kedu.ambiente;
 export const ligada = () => !!(config.kedu.email && config.kedu.senha);

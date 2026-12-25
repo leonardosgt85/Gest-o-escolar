@@ -1,7 +1,8 @@
 // Matrícula, contrato e turma na Kedu. Cada função é uma chamada da documentação (docs.kedutech.com.br).
 import { config } from '../../config.js';
 import { executar } from './cliente.js';
-import { paraContrato, turnoDaKedu } from './conversor.js';
+import { HttpError } from '../../util.js';
+import { deResponsavel, paraContrato, turnoDaKedu } from './conversor.js';
 
 const vivos = (l) => (l || []).filter((x) => !x.deleted);
 
@@ -24,21 +25,44 @@ export const criarTurma = (serieId, nome, turno) => executar('mutation($d: AddAc
 
 /* ---------- matrícula ---------- */
 const codigo = async (lista, ref) => (await executar(`query($r: UUID!) { ${lista}(take: 1, where: { refId: { eq: $r } }) { items { id } } }`, { r: ref }))[lista]?.items?.[0]?.id || null;
-export const codigoDoResponsavel = (ref) => codigo('financialOwners', ref);
+export const responsavelPorRef = async (ref) => deResponsavel((await executar('query($r: UUID!) { financialOwners(take: 1, where: { refId: { eq: $r } }) { items { id refId name cpf email address { zipCode street number district city state } } } }', { r: ref })).financialOwners?.items?.[0]);
 export const codigoDoDependente = (ref) => codigo('dependents', ref);
 
-const consultar = async (w) => ((await executar('query($w: EnrollmentFilterInput) { enrollments(take: 20, where: $w) { items { id registry status targetYear dependentId contracts { id deleted isGuaranteed paymentPlan { refId } } } } }', { w })).enrollments?.items || [])
-  .map((m) => ({ id: m.id, registro: m.registry, ano: m.targetYear, dependente: m.dependentId, cancelada: m.status === 'CANCELLED', contratos: vivos(m.contracts).map((c) => ({ id: c.id, garantido: c.isGuaranteed, planoRef: c.paymentPlan?.refId || null })) }));
+const consultar = async (w) => ((await executar('query($w: EnrollmentFilterInput) { enrollments(take: 20, where: $w) { items { id registry status targetYear dependentId contracts { id deleted isGuaranteed paymentPlanScheduled paymentPlan { refId } } } } }', { w })).enrollments?.items || [])
+  .map((m) => ({ id: m.id, registro: m.registry, ano: m.targetYear, dependente: m.dependentId, cancelada: m.status === 'CANCELLED', contratos: vivos(m.contracts).map((c) => ({ id: c.id, garantido: c.isGuaranteed, planoRef: c.paymentPlan?.refId || null, gerando: c.paymentPlanScheduled === true })) }));
 export const matriculaPorCodigo = async (id) => (await consultar({ id: { eq: id } }))[0] || null;
 /** Matrícula ainda valendo com este número, ano e aluno: evita criar em dobro quando a resposta se perde. */
 export const acharMatricula = async ({ registro, ano, dependente }) => (await consultar({ registry: { eq: registro } })).find((m) => !m.cancelada && m.ano === ano && m.dependente === dependente) || null;
 
-export async function incluirMatricula({ registro, ano, dependente, responsavel, estrutura, turno, rematricula }) {
-  const d = await executar('mutation($d: AddEnrollmentDataInput!) { addEnrollment(data: $d) { id } }', { d: {
-    dependentId: dependente, financialOwnerId: responsavel, registry: registro, targetYear: ano, reenrollment: !!rematricula, shift: turnoDaKedu(turno),
-    academicYearId: estrutura.ano, academicLevelId: estrutura.nivel, academicSerieId: estrutura.serie, ...(config.kedu.centroCustoId ? { costCenterId: config.kedu.centroCustoId } : {}),
-  } });
-  return d.addEnrollment.id;
+export const incluirMatricula = async (dados) => (await executar('mutation($d: AddEnrollmentDataInput!) { addEnrollment(data: $d) { id } }', { d: dadosDaMatricula(dados) })).addEnrollment.id;
+const dadosDaMatricula = ({ registro, ano, dependente, responsavel, estrutura, turno, rematricula, isento }) => ({
+  dependentId: dependente, financialOwnerId: responsavel, registry: registro, targetYear: ano, reenrollment: !!rematricula, ...(isento ? { isExempt: true } : {}), shift: turnoDaKedu(turno),
+  academicYearId: estrutura.ano, academicLevelId: estrutura.nivel, academicSerieId: estrutura.serie, ...(config.kedu.centroCustoId ? { costCenterId: config.kedu.centroCustoId } : {}),
+});
+export const atualizarMatricula = (id, dados) => executar('mutation($d: UpdateEnrollmentDataInput!) { updateEnrollment(data: $d) }', { d: { id, ...dadosDaMatricula(dados) } });
+const COMPLETA = `id registry status shift targetYear dependentId financialOwnerId dependent { refId name } financialOwner { id refId name cpf email address { zipCode street number district city state } }
+  academicSerie { serie } academicLevel { level } academicClass { class } contracts { id deleted }`;
+const deMatricula = (m) => ({
+  id: m.id, ano: m.targetYear, registro: m.registry, cancelada: m.status === 'CANCELLED', aluno: m.dependent?.name || '', dependente: m.dependentId, dependenteRef: m.dependent?.refId, serie: m.academicSerie?.serie || null, nivel: m.academicLevel?.level || null, turno: m.shift || 'UNDEFINED', turma: m.academicClass?.class || null,
+  contrato: vivos(m.contracts).at(-1)?.id || null, responsavel: deResponsavel(m.financialOwner),
+});
+const PAGINA = 50; // limite comum do servidor da Kedu: pedir mais pode ser recusado
+/** Todas as matrículas do ano nesta escola, com o que a comparação precisa. */
+export async function matriculasDoAno(ano) {
+  const l = new Map();
+  for (;;) {
+    const antes = l.size;
+    const d = (await executar(`query($w: EnrollmentFilterInput, $s: Int, $o: [EnrollmentSortInput!]) { enrollments(take: ${PAGINA}, skip: $s, where: $w, order: $o) { totalCount items { ${COMPLETA} } } }`,
+      { w: { targetYear: { eq: ano }, deleted: { eq: false }, dependent: { companyId: { eq: config.kedu.empresaId } } }, s: antes, o: [{ id: 'ASC' }] })).enrollments;
+    for (const m of d?.items || []) l.set(m.id, deMatricula(m));
+    if (l.size >= (d?.totalCount ?? 0)) break;
+    if (l.size === antes) throw new HttpError(502, `A Kedu devolveu ${l.size} de ${d.totalCount} matrículas de ${ano}. Tente de novo.`); // lista incompleta apontaria falta de quem está lá
+  }
+  return [...l.values()];
+}
+export async function matriculaCompleta(id) {
+  const m = (await executar(`query($w: EnrollmentFilterInput) { enrollments(take: 1, where: $w) { items { ${COMPLETA} } } }`, { w: { id: { eq: id } } })).enrollments?.items?.[0];
+  return m ? deMatricula(m) : null;
 }
 export const cancelarMatricula = async (id, motivo) => (await executar('mutation($id: Int!, $m: String!) { cancelEnrollment(enrollmentId: $id, reasonForCancel: $m) }', { id, m: motivo })).cancelEnrollment === true;
 

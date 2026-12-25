@@ -3,7 +3,7 @@ import { config } from '../../config.js';
 import { executar } from './cliente.js';
 import { dePlano, paraBaixa, paraDependente, paraParcelas, paraResponsavel } from './conversor.js';
 
-const PLANO = 'refId billings { id refId value discount dueDate billingStatus amountPaid paymentDate paymentType digitableLine pixCode firstBillingId isManualPayment isGuaranteed punctualDiscounts { value isPercentage } }';
+const PLANO = 'refId billings { id refId value discount dueDate billingStatus amountPaid paymentDate paymentType digitableLine pixCode firstBillingId isManualPayment isGuaranteed punctualDiscounts { value isPercentage } boletos { id pixCode digitableLine dueDate status deleted } }';
 const daEscola = () => ({ companyId: { eq: config.kedu.empresaId }, deleted: { eq: false } });
 
 /* ---------- cadastros ---------- */
@@ -14,6 +14,11 @@ export async function acharResponsavel(cpf) {
 export async function incluirResponsavel(pessoa) {
   const d = await executar('mutation($d: AddFinancialOwnerDataInput!) { addFinancialOwner(data: $d) { id } }', { d: { ...paraResponsavel(pessoa), companyId: config.kedu.empresaId } });
   return d.addFinancialOwner.id;
+}
+/** Aluno já cadastrado para este responsável: evita criar em dobro quando a resposta se perde ou a escola o cadastrou no portal. */
+export async function acharDependente(nome, responsavelRef) {
+  const d = await executar('query($w: DependentFilterInput) { dependents(take: 20, where: $w) { items { refId financialOwners { refId } } } }', { w: { name: { eq: nome }, ...daEscola() } });
+  return (d.dependents?.items || []).find((x) => (x.financialOwners || []).some((r) => r.refId === responsavelRef))?.refId || null;
 }
 export async function incluirDependente(aluno, responsavelRef) {
   const d = await executar('mutation($d: AddDependentDataInput!) { addDependent(data: $d) { id } }', { d: { ...paraDependente(aluno, responsavelRef), companyId: config.kedu.empresaId } });
@@ -27,6 +32,9 @@ export async function ligarResponsavel(dependenteRef, responsavelRef) {
   if (!aluno || atuais.includes(responsavelRef)) return;
   await executar('mutation($d: UpdateDependentDataInput!) { updateDependent(data: $d) }', { d: { refId: dependenteRef, name: aluno.name, financialOwnerRefIds: [...atuais, responsavelRef] } });
 }
+export const renomearDependente = (ref, nome) => executar('mutation($d: UpdateDependentDataInput!) { updateDependent(data: $d) }', { d: { refId: ref, name: nome } });
+/** Manda o cadastro inteiro: campo que falta não é apagado aqui nem lá por engano. */
+export const atualizarResponsavel = (ref, pessoa) => executar('mutation($d: UpdateFinancialOwnerDataInput!) { updateFinancialOwner(data: $d) }', { d: { ...paraResponsavel(pessoa), refId: ref, companyId: config.kedu.empresaId } });
 
 /* ---------- plano de pagamento ---------- */
 const consultarPlano = async (w) => dePlano((await executar(`query($w: PaymentPlanFilterInput) { paymentPlans(take: 1, where: $w) { items { ${PLANO} } } }`, { w })).paymentPlans?.items?.[0]);
@@ -55,7 +63,7 @@ export const desfazerBaixa = async (ref, nota) => (await executar('mutation($d: 
 export const valorAtualizado = async (ref, data) => Number((await executar('query($d: GetBillingDataInput!, $r: DateTime) { billing(data: $d) { updatedValue(referenceDate: $r) } }', { d: { refId: ref }, r: `${data}T03:00:00.000Z` })).billing?.updatedValue);
 /** Parcelas vencidas e não pagas de um responsável, de todos os alunos dele. */
 export async function vencidasDoResponsavel(cpf, hoje) {
-  const d = await executar('query($w: BillingFilterInput, $o: [BillingSortInput!]) { billings(take: 100, where: $w, order: $o) { items { refId value dueDate paymentPlan { dependent { name } } } } }', {
+  const d = await executar('query($w: BillingFilterInput, $o: [BillingSortInput!]) { billings(take: 50, where: $w, order: $o) { items { refId value dueDate paymentPlan { dependent { name } } } } }', {
     w: { financialOwner: { cpf: { eq: cpf } }, paymentPlan: { companyId: { eq: config.kedu.empresaId } }, deleted: { eq: false }, billingStatus: { in: ['PENDING', 'OVERDUE', 'EXPIRED'] }, dueDate: { lt: `${hoje}T03:00:00.000Z` } }, o: [{ dueDate: 'ASC' }],
   });
   return (d.billings?.items || []).map((b) => ({ ref: b.refId, valor: Number(b.value), vencimento: String(b.dueDate).slice(0, 10), aluno: b.paymentPlan?.dependent?.name || null }));
@@ -80,6 +88,16 @@ export const listarIntegracoes = async () => (await executar('query { financialI
 export const listarCentrosDeCusto = async () => (await executar('query { costCenters(take: 50) { totalCount items { id name companyId garantivel } } }')).costCenters;
 /** Diagnóstico do Pix: a integração tem chave cadastrada? As últimas cobranças vieram com código? */
 export const chavesPix = async () => (await executar('query { financialIntegrations(take: 20) { items { id pixCode } } }')).financialIntegrations;
-export const ultimasCobrancas = async () => (await executar('query($w: BillingFilterInput, $o: [BillingSortInput!]) { billings(take: 3, where: $w, order: $o) { items { id billingStatus pixCode } } }', { w: { paymentPlan: { companyId: { eq: config.kedu.empresaId } } }, o: [{ id: 'DESC' }] })).billings;
+export const ultimasCobrancas = async () => (await executar('query($w: BillingFilterInput, $o: [BillingSortInput!]) { billings(take: 3, where: $w, order: $o) { items { id billingStatus pixCode boletos { pixCode } } } }', { w: { paymentPlan: { companyId: { eq: config.kedu.empresaId } } }, o: [{ id: 'DESC' }] })).billings;
 /** Juros, multa e cartão são definidos na escola, dentro da Kedu. */
 export const regrasDaEscola = async () => (await executar('query { companies(take: 20) { items { id interestValue fineValue paymentLink { maxParcels maxExpirationDays tax chargeMethodTypes } } } }')).companies;
+
+/* ---------- avisos (webhook v2) ---------- */
+const EVENTOS = ['BILLING_STATUS_CHANGED', 'BILLING_PAYMENT', 'BILLING_MANUAL_PAYMENT', 'BILLING_UNDO_MANUAL_PAYMENT', 'BILLING_REFUND', 'BILLING_CANCEL', 'BILLING_REISSUE', 'BILLING_UPDATE', 'BILLING_UNDER_NEGOTIATION', 'BILLING_NEGOTIATION_COMPLETED', 'BILLING_UNDO_AGREEMENT', 'PAYMENT_LINK_PAID'];
+export const avisosCadastrados = async () => ((await executar('query { webHooksV2(take: 50) { items { url active deleted eventTypes } } }')).webHooksV2?.items || []).filter((x) => !x.deleted).map((x) => ({ url: x.url, ativo: x.active, eventos: x.eventTypes }));
+export const cadastrarAviso = async (url) => (await executar('mutation($d: AddWebHookV2DataInput!) { addWebHookV2(data: $d) }', { d: { url, environmentType: config.kedu.ambiente === 'producao' ? 'PRODUCTION' : 'STAGING', eventTypes: EVENTOS, authType: 'BEARER_TOKEN', authValue: config.kedu.avisoToken } })).addWebHookV2 === true;
+/** Avisos que a Kedu tentou enviar e não conseguiu, do mais antigo para o mais novo. */
+export async function avisosNaoEntregues(desde) {
+  const d = await executar('query($w: WebHookEventV2FilterInput, $o: [WebHookEventV2SortInput!]) { webHookEventsV2(take: 50, where: $w, order: $o) { items { id type objectId body } } }', { w: { companyId: { eq: config.kedu.empresaId }, success: { eq: false }, executionDate: { gte: desde } }, o: [{ id: 'DESC' }] });
+  return (d.webHookEventsV2?.items || []).reverse().map((x) => { let corpo = {}; try { corpo = JSON.parse(x.body); } catch { /* fica só o código do objeto */ } return { id: x.id, tipo: x.type, corpo: { objectId: x.objectId, corpo } }; });
+}

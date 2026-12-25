@@ -402,6 +402,7 @@ export async function atualizar(id, body, usuarioId) {
     if (outroResp) await soltarDocumentos(trx, id, ['doc_responsavel']);
     if (up.tipo || outroResp) await puxarDocumentos(trx, id, usuarioId);
   });
+  if (['serie', 'turno', 'responsavel_chave'].some((k) => k in up && up[k] !== m[k])) acertarNaKedu(id);
 }
 
 export async function avancar(id, usuarioId) {

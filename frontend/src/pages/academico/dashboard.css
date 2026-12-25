@@ -12,3 +12,4 @@
 .db-ver { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 8px; font-size: 13px; font-weight: 600; color: var(--primary); }
 .db-sit { max-width: 320px; overflow-wrap: anywhere; } .db-sit .chip { height: auto; min-height: 22px; white-space: normal; padding: 3px 10px; cursor: default; } .db-sit small, .db-dois small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .db-acoes { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.ak-dif { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .ak-dif li { display: grid; overflow-wrap: anywhere; } .ak-dif span, .ak-dif em { font-size: 12.5px; color: var(--muted); font-style: normal; }

@@ -3,8 +3,10 @@ import { config } from './config.js';
 import { db } from './db.js';
 import { modo as modoAutentique, sofficeDisponivel } from './services/autentique.js';
 import { enviarPendentes } from './services/cobrancasService.js';
+import { rotinaPagamentos } from './services/keduPagamentosService.js';
 import { acertarPendentes } from './services/keduMatriculaService.js';
 import { atualizarVencidas } from './services/dashboardService.js';
+import { compararDeMadrugada } from './services/keduRelacaoService.js';
 import { limparExpiradas } from './services/sessionService.js';
 
 try {
@@ -30,6 +32,6 @@ let enviando = false;
 setInterval(() => {
   if (enviando) return;
   enviando = true;
-  enviarPendentes().catch((e) => console.error('Baixas pendentes:', e.message)).then(acertarPendentes).catch((e) => console.error('Matrículas na Kedu:', e.message)).then(atualizarVencidas).catch((e) => console.error('Parcelas vencidas:', e.message)).finally(() => { enviando = false; });
+  enviarPendentes().catch((e) => console.error('Baixas pendentes:', e.message)).then(acertarPendentes).catch((e) => console.error('Matrículas na Kedu:', e.message)).then(rotinaPagamentos).catch((e) => console.error('Pagamentos da Kedu:', e.message)).then(compararDeMadrugada).catch((e) => console.error('Relação de alunos na Kedu:', e.message)).then(atualizarVencidas).catch((e) => console.error('Parcelas vencidas:', e.message)).finally(() => { enviando = false; });
 }, 5 * 60 * 1000).unref();
 setInterval(() => limparExpiradas().catch(() => {}), 60 * 60 * 1000).unref();

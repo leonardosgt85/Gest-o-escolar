@@ -29,7 +29,7 @@ await mostrar('Escolas (KEDU_EMPRESA_ID)', listarEscolas, (i) => `${i.id}  ${i.n
 await mostrar('Integrações financeiras (KEDU_INTEGRACAO_ID)', listarIntegracoes, (i) => `${i.id}  ${i.description}  [${i.chargeMethodType}, ${i.environmentType}]`);
 await mostrar('Centros de custo (KEDU_CENTRO_CUSTO_ID)', listarCentrosDeCusto, (i) => `${i.id}  ${i.name}  [escola ${i.companyId ?? 'todas'}${i.garantivel ? ', com garantia' : ''}]`);
 await mostrar('Pix: chave cadastrada na integração', chavesPix, (i) => `${i.id}  ${i.pixCode ? 'SIM' : 'NÃO'}${i.id === config.kedu.integracaoId ? '  <- a que o sistema usa' : ''}`);
-await mostrar('Pix: últimas cobranças', ultimasCobrancas, (i) => `${i.id}  ${i.billingStatus}  código Pix: ${i.pixCode ? 'veio' : 'NÃO veio'}`);
+await mostrar('Pix: últimas cobranças', ultimasCobrancas, (i) => `${i.id}  ${i.billingStatus}  código Pix: ${i.boletos?.some((b) => b.pixCode) ? 'veio no boleto' : i.pixCode ? 'veio' : 'NÃO veio'}`);
 await mostrar('Juros, multa e cartão', regrasDaEscola, (i) => `escola ${i.id}  juros: ${i.interestValue ?? 'não informado'}  multa: ${i.fineValue ?? 'não informada'}  cartão: ${i.paymentLink?.chargeMethodTypes?.join(', ') || 'NÃO habilitado'}${i.paymentLink?.maxParcels ? ` (até ${i.paymentLink.maxParcels}x)` : ''}  taxa do link: ${i.paymentLink?.tax ?? 'não informada'}`);
 console.log(falhas ? `\n${falhas} de 6 consultas falharam.` : '\nConexão funcionando.');
 process.exitCode = falhas ? 1 : 0;

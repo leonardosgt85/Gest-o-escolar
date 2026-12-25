@@ -9,7 +9,7 @@ export default {
   searchPath: [schema],
   pool: {
     min: 0,
-    max: 10,
+    max: 30, // cada geração de cobrança segura uma conexão enquanto espera a Kedu
     // Garante o schema próprio antes de qualquer migration (permite dividir o Postgres com outro sistema).
     afterCreate(conn, done) {
       conn.query(`create schema if not exists "${schema}"`, (err) => done(err, conn));

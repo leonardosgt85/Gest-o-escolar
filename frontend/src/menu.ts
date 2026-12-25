@@ -40,6 +40,7 @@ export const MENU: MenuModule[] = [
       { label: 'Relatórios', descricao: 'Relatório do aluno (vida escolar completa) e demais relatórios da secretaria.', icone: 'relatorios', to: '/academico/relatorios', perm: 'academico.alunos' },
       { label: 'Responsáveis', descricao: 'Pais, mães e responsáveis reutilizáveis entre vários alunos.', icone: 'pessoas', to: '/academico/pessoas', perm: 'academico.pessoas' },
       { label: 'Baixas na Kedu', descricao: 'Pagamentos recebidos na escola: quais a Kedu já validou, quais faltam, o motivo e nova tentativa.', icone: 'check', to: '/academico/baixas-kedu', perm: 'academico.recebimentos', permAlt: 'academico.alunos' },
+      { label: 'Alunos na Kedu', descricao: 'Compara as matrículas do ano com as da Kedu: quem falta, quem sobra e o que está diferente.', icone: 'pessoas', to: '/academico/alunos-kedu', perm: 'academico.alunos' },
       { label: 'Dashboard', descricao: 'O que precisa de atenção: matrículas a validar, pagamentos sem validação da Kedu e inadimplentes.', icone: 'dashboard', to: '/academico/dashboard', perm: 'academico.alunos' },
     ],
   },

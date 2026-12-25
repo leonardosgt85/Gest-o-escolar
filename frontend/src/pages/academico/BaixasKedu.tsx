@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import AvisosKedu from './AvisosKedu';
 import { api, qs } from '../../api';
 import { useAuth } from '../../auth';
 import { VerComprovante, type Comprovante } from '../../components/ComprovanteBoleto';
@@ -9,6 +10,7 @@ import { brl } from '../../lib/matriculas';
 import { fmtData } from '../../lib/utils';
 import '../../components/cobrancas.css';
 import './baixas.css';
+import './matriculas.css';
 
 interface Item extends Validacao { tipo: 'escola' | 'comprovante'; origem?: string; id: number; matricula_id: number; aluno: string; ano: number; numero: number; em: string; valor?: number; data?: string; forma?: string; comprovante?: string | null; por?: string | null }
 interface Numero { qtd: number; valor?: number }
@@ -18,6 +20,22 @@ const FORMA: Record<string, string> = { dinheiro: 'Dinheiro', maquineta_escola: 
 
 /** Controle das baixas: o que foi recebido na escola ou por comprovante e se a Kedu já validou. Aberto a todos os usuários. */
 export default function BaixasKedu() {
+  const { can } = useAuth();
+  const [sp, setSp] = useSearchParams();
+  const completo = can('academico.alunos', 1) || can('academico.recebimentos', 1);
+  const avisos = completo && sp.get('aba') === 'avisos';
+  return (
+    <>
+      <div className="page-title"><div><Crumbs items={[{ label: 'Secretaria', to: can('academico.alunos', 1) ? '/secretaria' : undefined }, { label: 'Baixas na Kedu' }]} /><h1>Baixas na Kedu</h1></div></div>
+      {completo && <div className="seg-group" role="group" aria-label="Lista" style={{ marginBottom: 12 }}>
+        <button className={`seg${avisos ? '' : ' on'}`} aria-pressed={!avisos} onClick={() => setSp({}, { replace: true })}>Baixas</button>
+        <button className={`seg${avisos ? ' on' : ''}`} aria-pressed={avisos} onClick={() => setSp({ aba: 'avisos' }, { replace: true })}>Avisos e conferência</button>
+      </div>}
+      {avisos ? <AvisosKedu /> : <Baixas />}
+    </>
+  );
+}
+function Baixas() {
   const { can } = useAuth();
   const flash = useFlash();
   const [d, setD] = useState<Dados | null>(null);
@@ -71,7 +89,6 @@ export default function BaixasKedu() {
   ];
   return (
     <>
-      <div className="page-title"><div><Crumbs items={[{ label: 'Secretaria', to: can('academico.alunos', 1) ? '/secretaria' : undefined }, { label: 'Baixas na Kedu' }]} /><h1>Baixas na Kedu</h1></div></div>
       {flash.msg && <Alert kind={flash.msg.kind} onClose={flash.clear}>{flash.msg.text}</Alert>}
       <p className="muted" style={{ marginTop: 0 }}>Pagamentos recebidos na escola e boletos com comprovante. Cada um só está completo quando a Kedu valida.</p>
       {r && <div className="bx-resumo">{cartao('alerta', r.alerta, 'Verificar: com problema ou fora do prazo')}{cartao('prazo', r.no_prazo, 'Aguardando a Kedu, dentro do prazo')}{cartao('ok', r.validadas, 'Validadas na Kedu')}</div>}

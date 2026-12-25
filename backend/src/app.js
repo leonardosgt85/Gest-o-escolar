@@ -28,7 +28,8 @@ import { assinaturaWebhookValida } from './services/autentique.js';
 import { processarWebhook } from './services/matriculasService.js';
 import { avisoValido } from './integracoes/kedu/index.js';
 import historicoRoutes from './routes/historico.js';
-import { processarAviso } from './services/cobrancasService.js';
+import relacaoKeduRoutes from './routes/relacaoKedu.js';
+import { receber as receberAviso } from './services/keduPagamentosService.js';
 import { OPCOES } from './fields.js';
 
 export function createApp() {
@@ -50,7 +51,7 @@ export function createApp() {
   app.post('/api/kedu/aviso', (req, res) => {
     if (!avisoValido(req.get('authorization'))) return res.status(401).json({ error: 'Não autorizado.' });
     res.json({ ok: true });
-    processarAviso(req.body).catch((e) => console.error('Aviso Kedu:', e.message));
+    receberAviso(req.body).catch((e) => console.error('Aviso Kedu:', e.message));
   });
   app.use(cookieParser());
   // limite por endereço de internet: folgado porque a escola inteira usa o mesmo
@@ -73,6 +74,7 @@ export function createApp() {
   app.use('/api/calendario', requireAuth, calendarioRoutes);
   app.use('/api/configuracoes', requireAuth, configuracoesRoutes);
   app.use('/api/recebimentos', requireAuth, recebimentosRoutes);
+  app.use('/api/relacao-kedu', requireAuth, relacaoKeduRoutes);
   app.use('/api/cupons', requireAuth, cuponsRoutes);
   app.use('/api/dashboard', requireAuth, dashboardRoutes);
   app.use('/api/pre-cadastros', requireAuth, preCadastrosRoutes);

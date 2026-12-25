@@ -24,19 +24,20 @@ const hoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cuiaba'
 const r2 = (n) => Math.round(n * 100) / 100;
 const br = (iso) => String(iso).slice(0, 10).split('-').reverse().join('/');
 // o banco leva até 2 dias úteis para avisar: só depois disso a parcela conta como atrasada
-const atrasada = (c) => somaDiasUteis(c.vencimento, 2) < hoje();
+const limiteDe = (c) => (c.segunda_via > c.vencimento ? c.segunda_via : c.vencimento); // com 2ª via, vale o vencimento dela
+const atrasada = (c) => somaDiasUteis(limiteDe(c), 2) < hoje();
 const buscar = (q, texto) => { const t = String(texto || '').trim().slice(0, 80); if (t) q.whereRaw(`${semAcentoSql('a.nome_completo')} like ?`, [`%${likeSeguro(semAcento(t))}%`]); return q; };
 
 const recebida = () => db('recebimentos_escola as r').whereRaw('r.cobranca_id = c.id').whereNot({ 'r.situacao': 'cancelada' });
 const comprovante = () => db('comprovantes_pagamento as x').whereRaw('x.cobranca_id = c.id').whereNot({ 'x.situacao': 'recusado' });
 const vencidas = () => db('cobrancas as c').join('cobranca_planos as p', 'p.id', 'c.plano_id').join('matriculas as m', 'm.id', 'p.matricula_id').join('alunos as a', 'a.id', 'm.aluno_id')
-  .whereNull('a.excluido_em').where({ 'p.status': 'ativo', 'p.ambiente': kedu.ambiente() }).whereNotIn('m.status', ['cancelada', 'transferida']).where('c.vencimento', '<', hoje());
+  .whereNull('a.excluido_em').where({ 'p.status': 'ativo', 'p.ambiente': kedu.ambiente() }).whereNotIn('m.status', ['cancelada', 'transferida']).whereRaw('greatest(c.vencimento, c.segunda_via) < ?', [hoje()]);
 const devidas = () => vencidas().whereIn('c.status', ABERTAS).whereNotExists(recebida()).whereNotExists(comprovante());
 const divergentes = () => vencidas().where((w) => w.whereIn('c.status', Object.keys(DIVERGE)).orWhere((x) => x.whereIn('c.status', ABERTAS).where((y) => y.whereExists(recebida()).orWhereExists(comprovante()))));
 /** Vencidas que a rotina consulta sozinha a cada 6 horas. */
 export const paraConsultar = () => vencidas().whereIn('c.status', [...ABERTAS, ...SEM_REGISTRO]).whereNotExists(recebida()).whereNotExists(comprovante());
 
-const CAMPOS = ['c.id', 'c.numero', 'c.vencimento', 'c.valor', 'c.status', 'c.garantida', 'p.sincronizado_em', 'm.id as matricula_id', 'm.ano', 'm.serie', 'm.turno', 'a.id as aluno_id', 'a.nome_completo as aluno', 'r.nome as responsavel', 'r.ddd', 'r.celular'];
+const CAMPOS = ['c.id', 'c.numero', 'c.vencimento', 'c.segunda_via', 'c.valor', 'c.status', 'c.garantida', 'p.sincronizado_em', 'm.id as matricula_id', 'm.ano', 'm.serie', 'm.turno', 'a.id as aluno_id', 'a.nome_completo as aluno', 'r.nome as responsavel', 'r.ddd', 'r.celular'];
 const ler = async (q, busca) => (await buscar(q, busca).leftJoin('pessoas as r', 'r.id', 'm.responsavel_id').orderBy('c.vencimento').orderBy('c.id').select(CAMPOS)).filter(atrasada);
 async function ultimasValidacoes(ids) {
   if (!ids.length) return new Map();
@@ -82,17 +83,17 @@ export async function divergencias(busca) {
 
 /** Pergunta à Kedu, parcela por parcela, se as vencidas desta matrícula continuam devidas. */
 export async function validar(matriculaId, usuarioId) {
-  const antes = (await devidas().where({ 'm.id': matriculaId }).orderBy('c.numero').select('c.id', 'c.numero', 'c.vencimento')).filter(atrasada);
+  const antes = (await devidas().where({ 'm.id': matriculaId }).orderBy('c.numero').select('c.id', 'c.numero', 'c.vencimento', 'c.segunda_via')).filter(atrasada);
   if (!antes.length) throw new HttpError(409, 'Esta matrícula não tem mais parcela em atraso. Atualize a página.');
   await sincronizar(matriculaId, usuarioId); // se a Kedu não responder, para aqui e nada é registrado
   const agora = new Map((await db('cobrancas').whereIn('id', antes.map((c) => c.id))).map((c) => [c.id, c]));
   const parcelas = [];
-  for (const { id, numero, vencimento } of antes) {
+  for (const { id, numero } of antes) {
     const c = agora.get(id);
     let resultado = 'confirmada'; let motivo = null; let atualizado = null;
     if (c.status === 'PAID') resultado = 'paga';
     else if (!ABERTAS.includes(c.status)) { resultado = 'divergente'; motivo = DIVERGE[c.status] || `Situação na Kedu: ${c.status}.`; }
-    else if (c.vencimento > vencimento && !atrasada(c)) { resultado = 'divergente'; motivo = `A Kedu tem uma 2ª via com vencimento em ${br(c.vencimento)}.`; }
+    else if (!atrasada(c)) { resultado = 'divergente'; motivo = `A Kedu tem uma 2ª via com vencimento em ${br(limiteDe(c))}.`; }
     else { try { const v = await kedu.valorAtualizado(c.ref_id, hoje()); if (v >= Number(c.valor)) atualizado = v; } catch { /* sem o valor com juros, a confirmação continua valendo */ } }
     parcelas.push({ cobranca_id: id, numero, resultado, motivo, status_kedu: c.status, valor_atualizado: atualizado });
   }
