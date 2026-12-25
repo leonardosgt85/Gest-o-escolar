@@ -47,7 +47,7 @@ function semAusentes(query, mensagens) {
   return nova === query ? null : nova;
 }
 
-async function chamar(query, variables, autorizacao, arquivo) {
+async function chamar(query, variables, autorizacao, arquivo, limite = arquivo ? TEMPO_LIMITE_MS * 3 : TEMPO_LIMITE_MS) {
   const { headers, body } = corpo(query, variables, arquivo);
   let res;
   try {
@@ -55,7 +55,7 @@ async function chamar(query, variables, autorizacao, arquivo) {
       method: 'POST',
       headers: { ...headers, ...(autorizacao ? { authorization: `Bearer ${autorizacao}` } : {}) },
       body,
-      signal: AbortSignal.timeout(arquivo ? TEMPO_LIMITE_MS * 3 : TEMPO_LIMITE_MS),
+      signal: AbortSignal.timeout(limite),
     });
   } catch {
     throw falha(502, 'Não foi possível falar com a Kedu agora. Tente de novo em instantes.', true);
@@ -85,20 +85,21 @@ export function entrar() {
   return entrando;
 }
 
-export async function executar(original, variables = {}, arquivo = null) {
+/** `limite`: tempo de espera em ms, para relatórios grandes. */
+export async function executar(original, variables = {}, arquivo = null, limite = undefined) {
   let query = adaptadas.get(original) || original;
   const usado = token || (await entrar());
-  let r = await chamar(query, variables, usado, arquivo);
+  let r = await chamar(query, variables, usado, arquivo, limite);
   if (r.semAcesso) { // token vencido: entra de novo e repete uma vez (sem acesso, nada foi executado)
     if (token === usado) token = null;
-    r = await chamar(query, variables, token || (await entrar()), arquivo);
+    r = await chamar(query, variables, token || (await entrar()), arquivo, limite);
   }
   // campo inexistente é recusado antes de executar qualquer coisa: repetir sem ele é seguro
   for (let i = 0; i < 4 && r.falha && !r.semAcesso; i += 1) {
     const nova = semAusentes(query, r.mensagens);
     if (!nova) break;
     query = nova;
-    r = await chamar(query, variables, token, arquivo);
+    r = await chamar(query, variables, token, arquivo, limite);
     if (!r.falha) { adaptadas.set(original, query); console.log('Kedu: este ambiente não tem todos os campos da documentação. Consulta adaptada.'); }
   }
   if (r.semAcesso) throw new HttpError(502, 'A Kedu aceitou o login, mas este usuário não tem permissão para a operação.');

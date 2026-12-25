@@ -1,4 +1,7 @@
 import ModuloHome from './pages/ModuloHome';
+import Recebimentos from './pages/financeiro/Recebimentos';
+import Inadimplencia from './pages/financeiro/Inadimplencia';
+import Repasse from './pages/financeiro/Repasse';
 import { MENU } from './menu';
 import type { ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -112,6 +115,10 @@ export default function App() {
         <Route path="academico/matriculas/:id" element={<Exige perm="academico.alunos"><MatriculaPagina /></Exige>} />
         <Route path="academico/alunos/:id" element={<Exige perm="academico.alunos"><AlunoForm /></Exige>} />
         <Route path="academico/pessoas" element={<Exige perm="academico.pessoas"><Pessoas /></Exige>} />
+
+        <Route path="financeiro/recebimentos" element={<Exige perm="financeiro.relatorios"><Recebimentos /></Exige>} />
+        <Route path="financeiro/inadimplencia" element={<Exige perm="financeiro.relatorios"><Inadimplencia /></Exige>} />
+        <Route path="financeiro/repasse" element={<Exige perm="financeiro.relatorios"><Repasse /></Exige>} />
 
         <Route path="gerencial/usuarios" element={<Exige perm="gerencial.usuarios"><Usuarios /></Exige>} />
         <Route path="gerencial/grupos" element={<Exige perm="gerencial.grupos"><GruposPermissao /></Exige>} />

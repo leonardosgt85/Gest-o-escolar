@@ -13,7 +13,7 @@ function permissoesGrupo(nivel) {
       if (nivel === 'total') out[p.chave] = valores.length - 1;
       else if (nivel === 'consulta') out[p.chave] = p.tipo === 'tela' ? 1 : 0;
       else if (nivel === 'secretaria') {
-        if (m.chave === 'gerencial') out[p.chave] = 0;
+        if (['gerencial', 'financeiro'].includes(m.chave)) out[p.chave] = 0;
         else if (p.chave.endsWith('.excluir')) out[p.chave] = 0;
         else out[p.chave] = valores.length - 1;
       }

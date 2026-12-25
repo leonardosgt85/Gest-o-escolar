@@ -35,6 +35,7 @@ const LISTA = [
   ['Ler parcelas', () => kedu.planoPorRef(REF)], ['Gerar parcelas sem contrato', () => kedu.criarPlano({ responsavelRef: REF, dependenteRef: REF, identificador: 'x', parcelas: [{ numero: 1, vencimento: '2027-01-10', valor: 1, desconto: 1 }] })], ['Cancelar parcelas', () => kedu.cancelarPlano(REF, 'x')], ['Endereço do boleto', () => kedu.enderecoBoleto(REF)], ['Valor com juros', () => kedu.valorAtualizado(REF, '2027-01-10')],
   ['Baixa manual', () => kedu.baixaManual({ ref: REF, valor: 1, desconto: 1, data: '2027-01-10', forma: 'dinheiro', nota: 'x' })], ['Desfazer baixa', () => kedu.desfazerBaixa(REF, 'x')], ['Vencidas do responsável', () => kedu.vencidasDoResponsavel('0', '2027-01-10')],
   ['Links de cartão', () => kedu.linksDaCobranca(1)], ['Criar link de cartão', () => kedu.criarLinkCartao({ codigo: 1, expira: '2027-01-10T03:00:00.000Z' })], ['Cancelar link de cartão', () => kedu.cancelarLinkCartao(REF, 'x')],
+  ['Financeiro: relatório de cobranças', () => kedu.conferirRelatorios.relatorio(2027)], ['Financeiro: cobranças em páginas', () => kedu.conferirRelatorios.cobrancas(2027)], ['Financeiro: repasse', () => kedu.repasseDoAno(2027)],
   ['Avisos cadastrados', () => kedu.avisosCadastrados()], ['Cadastrar aviso', () => kedu.cadastrarAviso('https://x')], ['Avisos não entregues', () => kedu.avisosNaoEntregues('2027-01-10T03:00:00.000Z')],
 ];
 console.log = ((log) => (...a) => { if (!/^Kedu: este ambiente/.test(String(a[0]))) log(...a); })(console.log);

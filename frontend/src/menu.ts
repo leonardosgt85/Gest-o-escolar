@@ -61,6 +61,18 @@ export const MENU: MenuModule[] = [
     ],
   },
   {
+    id: 'financeiro',
+    modulo: 'financeiro',
+    label: 'Financeiro',
+    descricao: 'Recebimentos, inadimplência e repasse, com os dados da Kedu',
+    icone: 'relatorios',
+    items: [
+      { label: 'Recebimentos', descricao: 'Quanto entrou, quanto falta e quanto venceu, por mês e por série, com a lista de parcelas.', icone: 'dashboard', to: '/financeiro/recebimentos', perm: 'financeiro.relatorios' },
+      { label: 'Inadimplência', descricao: 'Famílias com parcelas vencidas, de todos os anos, por tempo de atraso.', icone: 'pessoas', to: '/financeiro/inadimplencia', perm: 'financeiro.relatorios' },
+      { label: 'Repasse da Kedu', descricao: 'O que a Kedu repassa à escola em cada mês.', icone: 'refresh', to: '/financeiro/repasse', perm: 'financeiro.relatorios' },
+    ],
+  },
+  {
     id: 'estrutura',
     modulo: 'gerencial',
     label: 'Estrutura da escola',

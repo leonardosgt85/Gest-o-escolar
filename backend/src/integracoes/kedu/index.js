@@ -5,6 +5,7 @@ import { HttpError } from '../../util.js';
 
 export * from './operacoes.js';
 export * from './matriculas.js';
+export * from './relatorios.js';
 export { entrar, passaDoTeto } from './cliente.js';
 export { FORMAS_NA_ESCOLA, chaveDaSerie, deAviso, ehEstaBaixa, faltaRegistro, mesmoEndereco, mesmoResponsavel, nivelDaSerie, nomeAceito, turnoDaKedu } from './conversor.js';
 

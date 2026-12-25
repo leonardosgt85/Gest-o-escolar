@@ -43,13 +43,20 @@ export const MODULOS = [
       { chave: 'academico.pessoas.excluir', nome: 'Pessoas: excluir', tipo: 'binario' },
     ],
   },
+  {
+    chave: 'financeiro',
+    nome: 'Financeiro',
+    permissoes: [
+      { chave: 'financeiro.relatorios', nome: 'Relatórios da Kedu: recebimentos, inadimplência e repasse (mostra os valores da escola inteira)', tipo: 'binario' },
+    ],
+  },
 ];
 
 // Habilitações iniciais (liga/desliga por módulo), usadas pela carga inicial (seeds/001_inicial.js). Módulos futuros ficam desligados.
 export const HABILITACOES_INICIAIS = [
   { chave: 'gerencial', nome: 'Gerencial', descricao: 'Usuários, grupos de permissão e habilitações', ativo: true, nucleo: true, ordem: 1 },
   { chave: 'academico', nome: 'Gestão Acadêmica', descricao: 'Alunos e pessoas (responsáveis)', ativo: true, nucleo: false, ordem: 2 },
-  { chave: 'financeiro', nome: 'Financeiro', descricao: 'Em breve', ativo: false, nucleo: false, ordem: 3 },
+  { chave: 'financeiro', nome: 'Financeiro', descricao: 'Recebimentos, inadimplência e repasse da Kedu', ativo: true, nucleo: false, ordem: 3 },
   { chave: 'kanban', nome: 'Kanban', descricao: 'Em breve', ativo: false, nucleo: false, ordem: 4 },
   { chave: 'administrativo', nome: 'Gerenciamento Administrativo', descricao: 'Em breve', ativo: false, nucleo: false, ordem: 5 },
 ];

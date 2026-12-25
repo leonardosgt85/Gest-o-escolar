@@ -16,7 +16,7 @@ O perfil é um conjunto de permissões. Em vez de configurar pessoa por pessoa, 
    Em **Administração › Perfis de acesso**, clique na linha do perfil e depois em **Editar**. A coluna **Usuários** mostra quantas pessoas ele afeta.
    ![Lista de perfis de acesso com o botão Editar e a linha Secretaria marcados](/historias/cap2/1-perfis.jpg)
 2. Escolha o que cada um pode fazer
-   As permissões ficam em duas abas, **Gerencial** e **Gestão Acadêmica**. Em azul está o que é permitido e, em vermelho, o que é negado. Ao terminar, clique em **Gravar**.
+   As permissões ficam em abas, uma para cada módulo: **Gerencial**, **Gestão Acadêmica** e **Financeiro**. Em azul está o que é permitido e, em vermelho, o que é negado. Ao terminar, clique em **Gravar**.
    ![Permissões do perfil Secretaria na aba Gestão Acadêmica](/historias/cap2/2-permissoes.jpg)
 
 **O que significa cada opção:**
@@ -43,7 +43,8 @@ Os módulos são as grandes áreas do sistema. Desligar um módulo esconde a ár
 
 - **Gerencial** é essencial e não pode ser desligado.
 - **Gestão Acadêmica** reúne alunos, matrículas, diário e calendário. Deixe sempre ligada: sem ela, a secretaria e os professores param.
-- **Financeiro**, **Kanban** e **Gerenciamento Administrativo** aparecem como "Em breve" e ainda não têm telas.
+- **Financeiro** mostra os recebimentos, a inadimplência e o repasse da Kedu, com os valores da escola inteira. Só vê quem tem a permissão **Relatórios da Kedu** no perfil.
+- **Kanban** e **Gerenciamento Administrativo** aparecem como "Em breve" e ainda não têm telas.
 
 Só administradores ligam ou desligam módulos. Depois da mudança, peça à equipe para sair e entrar de novo, para o menu se atualizar.
 
