@@ -18,6 +18,7 @@ import AlunoMatriculas from './pages/academico/AlunoMatriculas';
 import HistoricoEscolar from './pages/academico/HistoricoEscolar';
 import Rematricula from './pages/portal/Rematricula';
 import Cupons from './pages/gerencial/Cupons';
+import BaixasKedu from './pages/academico/BaixasKedu';
 import PreCadastro from './pages/portal/PreCadastro';
 import PreCadastros, { PreCadastroConferir } from './pages/academico/PreCadastros';
 import EmailConfig from './pages/gerencial/EmailConfig';
@@ -92,6 +93,7 @@ export default function App() {
         <Route path="academico/relatorios/documentos" element={<Exige perm="academico.alunos"><RelatorioDocumentos /></Exige>} />
         <Route path="academico/alunos" element={<Exige perm="academico.alunos"><Alunos /></Exige>} />
         <Route path="gerencial/cadastros/cupons" element={<Exige perm="academico.valores"><Cupons /></Exige>} />
+        <Route path="academico/baixas-kedu" element={<BaixasKedu />} />
         <Route path="academico/pre-cadastros" element={<Exige perm="academico.alunos.inclusao"><PreCadastros /></Exige>} />
         <Route path="academico/pre-cadastros/:id" element={<Exige perm="academico.alunos.inclusao"><PreCadastroConferir /></Exige>} />
         <Route path="academico/alunos/novo" element={<Exige perm="academico.alunos.inclusao"><AlunoForm /></Exige>} />

@@ -6,6 +6,9 @@ const TEMPO_LIMITE_MS = 20_000;
 let token = null; // só na memória do servidor
 let entrando = null; // login em andamento, compartilhado por quem chegar junto
 
+// `temporario`: vale tentar de novo (queda, lentidão). Sem isso, a Kedu respondeu e recusou.
+const falha = (status, msg, temporario) => Object.assign(new HttpError(status, msg), { temporario });
+
 async function chamar(query, variables, autorizacao) {
   let res;
   try {
@@ -16,13 +19,14 @@ async function chamar(query, variables, autorizacao) {
       signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
     });
   } catch {
-    throw new HttpError(502, 'Não foi possível falar com a Kedu agora. Tente de novo em instantes.');
+    throw falha(502, 'Não foi possível falar com a Kedu agora. Tente de novo em instantes.', true);
   }
   const json = await res.json().catch(() => ({}));
   const erro = json.errors?.[0];
   return {
     dados: json.data,
     semAcesso: res.status === 401 || res.status === 403 || /AUTH/i.test(erro?.extensions?.code || ''),
+    temporario: res.status >= 500 || res.status === 429 || (!erro && !json.data) || /unexpected/i.test(erro?.message || ''),
     falha: erro?.message || (!res.ok || !json.data ? `erro ${res.status}` : null),
   };
 }
@@ -34,7 +38,7 @@ export function entrar() {
   entrando ??= (async () => {
     const r = await chamar('mutation($l: LoginDataInput!) { token(login: $l) { token } }', { l: { email, password: senha } });
     const novo = r.dados?.token?.token;
-    if (r.falha || !novo) throw new HttpError(502, `A Kedu não aceitou o login. Confira o e-mail e a senha do sandbox. Resposta: ${r.falha || 'sem token'}`);
+    if (r.falha || !novo) throw falha(502, `A Kedu não aceitou o login. Confira o e-mail e a senha do sandbox. Resposta: ${r.falha || 'sem token'}`, true);
     token = novo;
     return novo;
   })().finally(() => { entrando = null; });
@@ -49,6 +53,6 @@ export async function executar(query, variables = {}) {
     r = await chamar(query, variables, token || (await entrar()));
   }
   if (r.semAcesso) throw new HttpError(502, 'A Kedu aceitou o login, mas este usuário não tem permissão para a operação.');
-  if (r.falha) throw new HttpError(502, `A Kedu recusou a operação: ${r.falha}`);
+  if (r.falha) throw falha(502, `A Kedu recusou a operação: ${r.falha}`, r.temporario);
   return r.dados;
 }

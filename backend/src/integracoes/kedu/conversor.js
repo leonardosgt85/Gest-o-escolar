@@ -27,8 +27,15 @@ export const paraBaixa = ({ ref, valor, data, forma, nota }) => ({
 /** Cobrança da Kedu → parcela do sistema. `origem` é a 1ª via: as 2ªs vias apontam para ela. */
 export const deCobranca = (b) => ({
   codigo: b.id, origem: b.firstBillingId || b.id, ref: b.refId, vencimento: soData(b.dueDate), valor: Number(b.value), status: b.billingStatus || 'PENDING',
-  linha_digitavel: b.digitableLine, pix: b.pixCode, valor_pago: b.amountPaid == null ? null : Number(b.amountPaid), pago_em: soData(b.paymentDate), forma: b.paymentType,
+  linha_digitavel: b.digitableLine, pix: b.pixCode, valor_pago: b.amountPaid == null ? null : Number(b.amountPaid), pago_em: soData(b.paymentDate), forma: b.paymentType, manual: b.isManualPayment === true,
 });
+
+const dias = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+/** O pagamento que está na Kedu é a baixa deste recebimento? (a data pode vir deslocada em um dia pelo fuso) */
+export const ehEstaBaixa = (via, rec) => via.manual && via.forma === FORMAS_NA_ESCOLA[rec.forma] && Math.round(via.valor_pago * 100) === Math.round(Number(rec.valor) * 100) && !!via.pago_em && dias(via.pago_em, rec.data) <= 1;
+/** Apoio para quando o status diz que pode, mas a Kedu ainda recusa por falta de registro. */
+export const faltaRegistro = (mensagem) => /n[ãa]o\s+(foi\s+)?registrad/i.test(mensagem || '');
+
 export const dePlano = (p) => (p ? { ref: p.refId, cobrancas: (p.billings || []).map(deCobranca) } : null);
 
 /** Aviso (webhook) → códigos das cobranças citadas. O resto do aviso não é usado: a situação é consultada na API. */

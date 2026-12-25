@@ -244,6 +244,10 @@ export async function estado(id) {
   };
 
   const historico = await situacaoHistorico(m);
+  // 1ª parcela paga só pelo comprovante: vale enquanto o prazo do banco não vence; depois, a escola verifica antes de efetivar
+  const provisoria = m.parcela1_confirmada_em ? await db('comprovantes_pagamento as x').join('cobrancas as c', 'c.id', 'x.cobranca_id').join('cobranca_planos as p', 'p.id', 'c.plano_id')
+    .where({ 'p.matricula_id': id, 'c.numero': 1 }).whereNot({ 'p.status': 'cancelado' }).whereNotIn('x.situacao', ['recusado', 'validado']).first('x.prazo', db.raw("(x.situacao = 'verificar' or x.prazo < (now() at time zone 'America/Cuiaba')::date) as vencida")) : null;
+  const parcelaOk = !!m.parcela1_confirmada_em && !provisoria?.vencida;
   return {
     matricula: (({ portal_token_hash: _h, portal_token_enc: _e, ...resto }) => ({ ...resto, desconto_percentual: Number(resto.desconto_percentual) }))(m),
     portal: {
@@ -274,9 +278,9 @@ export async function estado(id) {
     historico,
     checks: {
       assinado, enviado: vivas.length > 0, manual_anexado: manualAnexado, manual_conferido: !!m.conferido_em,
-      docs_entregues: entregues, docs_total: DOCS_ALUNO.length, parcela: !!m.parcela1_confirmada_em, ficha: !!m.ficha_medica,
+      docs_entregues: entregues, docs_total: DOCS_ALUNO.length, parcela: parcelaOk, parcela_provisoria: provisoria || null, ficha: !!m.ficha_medica,
       cobranca: !!(await db('cobranca_planos').where({ matricula_id: id }).whereNot({ status: 'cancelado' }).first()),
-      pode_efetivar: !efetivada && !m.suspensao && assinado && entregues === DOCS_ALUNO.length && historico.ok && !!m.ficha_medica && !!m.parcela1_confirmada_em,
+      pode_efetivar: !efetivada && !m.suspensao && assinado && entregues === DOCS_ALUNO.length && historico.ok && !!m.ficha_medica && parcelaOk,
     },
     driver: autentique.modo(),
   };
@@ -810,14 +814,14 @@ export async function efetivar(id, usuarioId) {
   if (e.checks.docs_entregues < e.checks.docs_total) f.push('documentos do aluno');
   if (!e.historico.ok) f.push('reconferência do histórico escolar');
   if (!e.checks.ficha) f.push('ficha médica');
-  if (!e.checks.parcela) f.push('confirmação da 1ª parcela');
+  if (!e.checks.parcela) f.push(e.checks.parcela_provisoria ? 'verificação presencial do comprovante da 1ª parcela' : 'confirmação da 1ª parcela');
   if (f.length) throw new HttpError(409, `Falta concluir: ${f.join(', ')}.`);
   await db.transaction(async (trx) => {
     // alguém pode ter suspendido ou efetivado enquanto esta tela estava aberta
     const agoraEsta = await trx('matriculas').where({ id }).forUpdate().first('status', 'suspensao');
     if (agoraEsta.suspensao || agoraEsta.status === 'ativa') throw new HttpError(409, 'A situação da matrícula mudou. Atualize a página.');
     await trx('matriculas').where({ id }).update({ status: 'ativa', passo: 5, passo_max: 5, efetivada_em: agora(), efetivada_por: usuarioId, updated_at: agora() });
-    await trx('matricula_eventos').insert({ matricula_id: id, tipo: 'efetivada', titulo: 'Matrícula efetivada', detalhe: 'Contrato assinado, documentos e ficha médica entregues e 1ª parcela confirmada.', usuario_id: usuarioId });
+    await trx('matricula_eventos').insert({ matricula_id: id, tipo: 'efetivada', titulo: 'Matrícula efetivada', detalhe: 'Contrato assinado, documentos e ficha médica entregues e 1ª parcela confirmada' + (e.checks.parcela_provisoria ? ' pelo comprovante, ainda sem validação da Kedu.' : '.'), usuario_id: usuarioId });
     if (e.historico.pendente) await evento(trx, id, 'historico_pendente', 'Efetivada com o histórico escolar pendente', 'O alerta fica para todos os usuários até alguém importar, preencher ou confirmar que o documento não tem notas.', usuarioId);
     // enturmação automática: só quando existe exatamente uma turma candidata (mesma série e turno) e ela não está lotada
     const mat = await trx('matriculas').where({ id }).first();

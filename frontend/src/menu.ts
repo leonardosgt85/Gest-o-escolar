@@ -39,6 +39,7 @@ export const MENU: MenuModule[] = [
       { label: 'Documentos do aluno', descricao: 'Atestados de escolaridade e conclusão e histórico escolar, gerados com os dados de cada aluno.', icone: 'fileDown', to: '/academico/relatorios/documentos', perm: 'academico.alunos' },
       { label: 'Relatórios', descricao: 'Relatório do aluno (vida escolar completa) e demais relatórios da secretaria.', icone: 'relatorios', to: '/academico/relatorios', perm: 'academico.alunos' },
       { label: 'Responsáveis', descricao: 'Pais, mães e responsáveis reutilizáveis entre vários alunos.', icone: 'pessoas', to: '/academico/pessoas', perm: 'academico.pessoas' },
+      { label: 'Baixas na Kedu', descricao: 'Pagamentos recebidos na escola: quais a Kedu já validou, quais faltam, o motivo e nova tentativa.', icone: 'check', to: '/academico/baixas-kedu', perm: 'academico.recebimentos', permAlt: 'academico.alunos' },
       { label: 'Dashboard', descricao: 'Indicadores e visão geral da secretaria.', icone: 'dashboard', to: '/academico/dashboard', perm: 'academico.alunos', breve: true },
     ],
   },

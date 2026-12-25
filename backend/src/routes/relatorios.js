@@ -56,9 +56,9 @@ router.get('/aluno-lista', ler, wrap(async (req, res) => {
     const t = `%${likeSeguro(semAcento(busca))}%`;
     q.where((b) => b.whereRaw(`${semAcentoSql('a.nome_completo')} like ?`, [t]).orWhereRaw("coalesce(a.matricula,'') like ?", [t]).orWhereRaw("coalesce(a.cpf,'') like ?", [t]));
   }
-  const itens = await q.select('a.id', 'a.nome_completo', 'a.matricula', 'm.status', db.raw('coalesce(t.serie, m.serie) as serie'), 't.nome as turma', db.raw('coalesce(t.turno, m.turno) as turno'))
+  const itens = await q.select('a.id', 'a.nome_completo', 'a.matricula', 'm.status', 'm.parcela1_confirmada_em', db.raw(`${relAluno.COMPROVANTE_VENCIDO} as comprovante_vencido`), db.raw('coalesce(t.serie, m.serie) as serie'), 't.nome as turma', db.raw('coalesce(t.turno, m.turno) as turno'))
     .orderBy('a.nome_completo').limit(2000);
-  res.json({ ano, itens });
+  res.json({ ano, itens: itens.map(({ parcela1_confirmada_em: _p, comprovante_vencido: _c, ...a }) => ({ ...a, statusRotulo: relAluno.rotuloMatricula({ ...a, parcela1_confirmada_em: _p, comprovante_vencido: _c }) })) });
 }));
 
 // Relatório do aluno (visão 360°) e seus PDFs.

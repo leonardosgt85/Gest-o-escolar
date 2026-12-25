@@ -3,7 +3,7 @@ import { config } from '../../config.js';
 import { executar } from './cliente.js';
 import { dePlano, paraBaixa, paraDependente, paraParcelas, paraResponsavel } from './conversor.js';
 
-const PLANO = 'refId billings { id refId value dueDate billingStatus amountPaid paymentDate paymentType digitableLine pixCode firstBillingId }';
+const PLANO = 'refId billings { id refId value dueDate billingStatus amountPaid paymentDate paymentType digitableLine pixCode firstBillingId isManualPayment }';
 const daEscola = () => ({ companyId: { eq: config.kedu.empresaId }, deleted: { eq: false } });
 
 /* ---------- cadastros ---------- */
@@ -40,7 +40,11 @@ export async function cancelarPlano(ref, motivo) {
 }
 
 /* ---------- cobrança ---------- */
-export const baixaManual = async (dados) => { await executar('mutation($d: ManualPaymentDataInput!) { manualPayment(data: $d) }', { d: paraBaixa(dados) }); };
+/** Só `true` vale como baixa feita. */
+export const baixaManual = async (dados) => (await executar('mutation($d: ManualPaymentDataInput!) { manualPayment(data: $d) }', { d: paraBaixa(dados) })).manualPayment === true;
+export const desfazerBaixa = async (ref, nota) => (await executar('mutation($d: UndoManualPaymentDataInput!) { undoManualPayment(data: $d) }', { d: { refId: ref, notes: nota } })).undoManualPayment === true;
+/** Valor da cobrança com juros, multa e descontos na data informada. */
+export const valorAtualizado = async (ref, data) => Number((await executar('query($d: GetBillingDataInput!, $r: DateTime) { billing(data: $d) { updatedValue(referenceDate: $r) } }', { d: { refId: ref }, r: `${data}T03:00:00.000Z` })).billing?.updatedValue);
 export const enderecoBoleto = async (ref) => (await executar('query($d: GetBillingDataInput!) { billingDocumentUrl(data: $d) }', { d: { refId: ref } })).billingDocumentUrl;
 
 /* ---------- cartão (link de pagamento) ---------- */

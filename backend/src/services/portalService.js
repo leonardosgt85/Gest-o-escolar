@@ -9,6 +9,7 @@ import * as email from './emailService.js';
 import { cifrar, decifrar } from './segredo.js';
 import * as mat from './matriculasService.js';
 import * as cob from './cobrancasService.js';
+import * as comprovantes from './comprovantesService.js';
 import * as historico from './historicoService.js';
 
 const DIAS_VALIDADE = 30;
@@ -254,4 +255,10 @@ export async function abrirPagamento(token, forma) {
   const url = await pagando(token, async (m) => cob[forma](m.id, await cob.primeiraParcela(m.id)));
   if (!url) throw new HttpError(502, forma === 'cartao' ? 'O cartão não está disponível agora. Você pode pagar pelas outras formas.' : `Não conseguimos abrir o boleto agora. ${INDISPONIVEL}`);
   return url;
+}
+export async function enviarComprovante(token, buffer, nome, data) {
+  const m = await porToken(token);
+  if (m.status === 'ativa') throw new HttpError(409, `${Nome(m)} já concluída.`);
+  if (m.parcela1_confirmada_em) throw new HttpError(409, 'O pagamento da 1ª parcela já foi informado.');
+  await comprovantes.enviar(m.id, await cob.primeiraParcela(m.id), { buffer, nome, data, origem: 'familia' }, null);
 }

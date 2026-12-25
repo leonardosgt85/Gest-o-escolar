@@ -1,17 +1,18 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import QrCode from '../../components/QrCode';
 
 export interface Pagamento {
   teste: boolean; cartao: boolean;
-  parcela: { valor: number; vencimento: string; aberta: boolean; registrando: boolean; pix: string | null; linha_digitavel: string | null } | null;
+  parcela: { valor: number; vencimento: string; recebida: boolean; comprovante: { data: string; prazo: string; verificar: boolean } | null; aberta: boolean; registrando: boolean; pix: string | null; linha_digitavel: string | null } | null;
 }
 type Forma = 'pix' | 'boleto' | 'cartao';
 const NOMES: Record<Forma, string> = { pix: 'Pix', boleto: 'Boleto', cartao: 'Cartão de crédito' };
+const hoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cuiaba' }).format(new Date());
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dia = (v: string) => v.slice(0, 10).split('-').reverse().join('/');
 
 /** Pagamento da 1ª parcela no link da família: Pix, boleto ou cartão. */
-export default function PagamentoFamilia({ dados, ocupado, gerar, abrir }: { dados: Pagamento; ocupado: boolean; gerar: () => void; abrir: (forma: 'boleto' | 'cartao') => Promise<string> }) {
+export default function PagamentoFamilia({ dados, ocupado, gerar, abrir, comprovar }: { comprovar: (arquivo: File, data: string) => void; dados: Pagamento; ocupado: boolean; gerar: () => void; abrir: (forma: 'boleto' | 'cartao') => Promise<string> }) {
   const p = dados.parcela;
   const formas = (['pix', 'boleto', 'cartao'] as Forma[]).filter((f) => (f === 'pix' ? !!p?.pix : f === 'cartao' ? dados.cartao : true));
   const [escolhida, setEscolhida] = useState<Forma | null>(null);
@@ -19,6 +20,9 @@ export default function PagamentoFamilia({ dados, ocupado, gerar, abrir }: { dad
   const [abrindo, setAbrindo] = useState(false);
   const [erro, setErro] = useState('');
   const [copiado, setCopiado] = useState('');
+  const [pagoEm, setPagoEm] = useState('');
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const campo = useRef<HTMLInputElement>(null);
 
   const aviso = dados.teste && <div className="pt-alert err"><b>Ambiente de testes.</b> Não pague: este Pix, boleto ou link não vale.</div>;
   if (!p) return (
@@ -28,6 +32,10 @@ export default function PagamentoFamilia({ dados, ocupado, gerar, abrir }: { dad
       <button className="pt-btn" disabled={ocupado} onClick={gerar}>{ocupado ? 'Gerando… pode levar alguns segundos' : 'Gerar pagamento'}</button>
     </>
   );
+  if (p.recebida) return <p className="pt-muted"><b>Pagamento recebido pela escola.</b> Não pague o boleto nem o Pix desta parcela.</p>;
+  if (p.comprovante) return p.comprovante.verificar
+    ? <p className="pt-muted"><b>O banco ainda não confirmou o pagamento.</b> Procure a secretaria com o comprovante original. Não pague o boleto de novo.</p>
+    : <p className="pt-muted"><b>Comprovante recebido.</b> O banco tem até {dia(p.comprovante.prazo)} para confirmar o pagamento de {dia(p.comprovante.data)}. Não precisa fazer mais nada; não pague de novo.</p>;
   if (!p.aberta) return <p className="pt-muted">A situação desta parcela mudou. Fale com a secretaria.</p>;
 
   async function ir(f: 'boleto' | 'cartao') {
@@ -68,6 +76,15 @@ export default function PagamentoFamilia({ dados, ocupado, gerar, abrir }: { dad
           <p className="pt-muted">Senha para abrir o PDF: os 5 primeiros números do seu CPF.{p.registrando ? ' O boleto acabou de ser criado e pode levar algumas horas para o banco aceitar o pagamento.' : ''}</p>
           <button className="pt-btn" disabled={abrindo} onClick={() => void ir('boleto')}>{abrindo ? 'Abrindo…' : 'Abrir boleto'}</button>
           {p.linha_digitavel && <div style={{ marginTop: 14 }}><p className="pt-muted">Ou copie a linha digitável:</p>{codigo(p.linha_digitavel, 'linha', 'Linha digitável')}</div>}
+          <div className="pt-comprovante">
+            <h3>Já pagou o boleto?</h3>
+            <p className="pt-muted">O banco pode levar até 2 dias úteis para confirmar. Envie o comprovante para adiantar a matrícula.</p>
+            <label className="pt-f"><span>Data do pagamento</span><input type="date" max={hoje()} value={pagoEm} onChange={(e) => setPagoEm(e.target.value)} /></label>
+            <input ref={campo} type="file" accept="application/pdf,image/*" hidden aria-label="Arquivo do comprovante" onChange={(e) => { const f = e.target.files?.[0] || null; setErro(f && f.size > 10 * 1024 * 1024 ? 'Arquivo muito grande (máximo 10 MB).' : ''); setArquivo(f && f.size <= 10 * 1024 * 1024 ? f : null); }} />
+            <button type="button" className="pt-btn ghost" disabled={ocupado} onClick={() => campo.current?.click()}>{arquivo ? 'Trocar arquivo' : 'Escolher foto ou PDF'}</button>
+            {arquivo && <p className="pt-muted" style={{ overflowWrap: 'anywhere' }}>{arquivo.name}</p>}
+            {arquivo && <button type="button" className="pt-btn" disabled={ocupado || !pagoEm || pagoEm > hoje()} onClick={() => comprovar(arquivo, pagoEm)}>{ocupado ? 'Enviando…' : 'Enviar comprovante'}</button>}
+          </div>
         </div>
       )}
       {forma === 'cartao' && (
@@ -77,7 +94,7 @@ export default function PagamentoFamilia({ dados, ocupado, gerar, abrir }: { dad
         </div>
       )}
       {erro && <div className="pt-alert err" role="alert">{erro}</div>}
-      <p className="pt-muted" style={{ marginTop: 14 }}>Pague por uma forma só. Depois do pagamento, esta página confirma sozinha; o boleto pode levar até 3 dias úteis.</p>
+      <p className="pt-muted" style={{ marginTop: 14 }}>Pague por uma forma só. Depois do pagamento, esta página confirma sozinha; o boleto pode levar até 2 dias úteis.</p>
     </>
   );
 }

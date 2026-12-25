@@ -25,9 +25,8 @@ interface Dados {
 }
 interface AlunoLinha { id: number; nome_completo: string; matricula?: string }
 interface TurmaF { id: number; serie: string; nome: string; turno: string; ativo: boolean; alunos: number }
-interface AlunoTurma { id: number; nome_completo: string; matricula: string | null; status: string; serie: string | null; turma: string | null; turno: string | null }
+interface AlunoTurma { id: number; nome_completo: string; matricula: string | null; status: string; statusRotulo: string; serie: string | null; turma: string | null; turno: string | null }
 const TURNOS = ['Matutino', 'Vespertino', 'Integral'];
-const ST_MAT: Record<string, string> = { pre_matricula: 'Pré-matrícula', aguardando_documentos: 'Aguardando documentos', aguardando_assinatura: 'Aguardando assinatura', aguardando_parcela: 'Aguardando 1ª parcela', ativa: 'Ativa', concluida: 'Concluída' };
 const FORMAS: Record<string, string> = { cartao_credito: 'Cartão de crédito', pix: 'Pix', dinheiro: 'Dinheiro', boleto: 'Boleto', outro: 'Outro' };
 const STATUS: Record<string, { t: string; c: string }> = { em_aberto: { t: 'Em aberto', c: 'bad' }, parcial: { t: 'Pago parcialmente', c: 'warn' }, pago: { t: 'Pago', c: 'ok' }, isento: { t: 'Isento', c: 'mute' } };
 const nota = (v: number | null) => (v === null || v === undefined ? '—' : String(v).replace('.', ','));
@@ -196,7 +195,7 @@ export default function AlunoRelatorio() {
                   <button key={a.id} type="button" className="ar-aluno" onClick={() => escolher(a)}>
                     <span className="ar-avatar sm" aria-hidden="true">{a.nome_completo.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase()}</span>
                     <span className="ar-aluno-t"><b>{a.nome_completo}</b><small>{[a.serie && `${a.serie}${a.turma ? ` ${a.turma}` : ''}`, a.turno, a.matricula && `Matr. ${a.matricula}`].filter(Boolean).join(' · ')}</small></span>
-                    <Chip k={a.status === 'ativa' ? 'ok' : a.status === 'concluida' ? 'mute' : 'warn'}>{ST_MAT[a.status] || a.status}</Chip>
+                    <Chip k={a.status === 'ativa' ? 'ok' : a.status === 'concluida' ? 'mute' : 'warn'}>{a.statusRotulo}</Chip>
                   </button>
                 ))}
               </div>

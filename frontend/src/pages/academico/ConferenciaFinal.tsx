@@ -92,8 +92,8 @@ export default function ConferenciaFinal({ e, pendencias, onFechar, onEstado, on
         return doc(NOMES_DOC[c] || c, s, assinado(c)?.id);
       })}
     </> },
-    { t: 'Pagamento', resumo: e.checks.parcela ? '1ª parcela paga' : 'Falta a 1ª parcela', corpo: <>
-      <Linhas itens={[['1ª parcela', e.checks.parcela ? `Confirmada em ${quando(m.parcela1_confirmada_em)}` : 'Não confirmada'], ...(p1 ? [['Valor', brl(p1.valor)], ['Vencimento', fmtData(p1.vencimento)], ['Forma', p1.forma]] as [string, ReactNode][] : []), ['Cobranças na Kedu', cob?.parcelas.length ? `${cob.parcelas.length} parcelas, ${cob.parcelas.filter((x) => x.status === 'PAID').length} paga(s)` : 'Não geradas']]} />
+    { t: 'Pagamento', resumo: e.checks.parcela_provisoria ? (e.checks.parcela ? 'Provisória, pelo comprovante' : 'Verificar o comprovante presencialmente') : e.checks.parcela ? '1ª parcela paga' : 'Falta a 1ª parcela', corpo: <>
+      <Linhas itens={[['1ª parcela', e.checks.parcela_provisoria ? `Baixa provisória. Prazo da Kedu: ${fmtData(e.checks.parcela_provisoria.prazo)}` : e.checks.parcela ? `Confirmada em ${quando(m.parcela1_confirmada_em)}` : 'Não confirmada'], ...(p1 ? [['Valor', brl(p1.valor)], ['Vencimento', fmtData(p1.vencimento)], ['Forma', p1.comprovante && p1.status !== 'PAID' ? <a href={`/api${url}/cobrancas/comprovantes/${p1.comprovante.id}/arquivo`} target="_blank" rel="noreferrer">Boleto pago em {fmtData(p1.comprovante.data)}: abrir comprovante</a> : p1.recebimento ? `Recebida na escola em ${fmtData(p1.recebimento.data)}${p1.recebimento.validada_em ? ' (validada na Kedu)' : ' (ainda sem validação da Kedu)'}` : p1.forma]] as [string, ReactNode][] : []), ['Cobranças na Kedu', cob?.parcelas.length ? `${cob.parcelas.length} parcelas, ${cob.parcelas.filter((x) => x.status === 'PAID' || x.recebimento).length} paga(s)` : 'Não geradas']]} />
     </> },
   ];
 

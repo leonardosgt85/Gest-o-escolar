@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { requireAuth } from './middleware/auth.js';
+import { wrap } from './util.js';
 import authRoutes from './routes/auth.js';
 import usuariosRoutes from './routes/usuarios.js';
 import gruposRoutes from './routes/grupos.js';
@@ -13,6 +14,7 @@ import pessoasRoutes from './routes/pessoas.js';
 import alunosRoutes from './routes/alunos.js';
 import configuracoesRoutes from './routes/configuracoes.js';
 import cuponsRoutes from './routes/cupons.js';
+import recebimentosRoutes from './routes/recebimentos.js';
 import portalRoutes from './routes/portal.js';
 import preCadastrosRoutes, { publico as preCadastroPublico } from './routes/preCadastros.js';
 import matriculasRoutes from './routes/matriculas.js';
@@ -69,6 +71,7 @@ export function createApp() {
   app.use('/api/itens', requireAuth, itensRoutes);
   app.use('/api/calendario', requireAuth, calendarioRoutes);
   app.use('/api/configuracoes', requireAuth, configuracoesRoutes);
+  app.use('/api/recebimentos', requireAuth, recebimentosRoutes);
   app.use('/api/cupons', requireAuth, cuponsRoutes);
   app.use('/api/pre-cadastros', requireAuth, preCadastrosRoutes);
   app.use('/api/pre-cadastro', preCadastroPublico); // público: o token do link é a credencial

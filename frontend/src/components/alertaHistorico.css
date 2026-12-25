@@ -6,3 +6,5 @@
 .alerta-hist small { display: block; }
 @media (max-width: 900px) { .alerta-hist { padding: 10px 14px; } }
 @media print { .alerta-hist { display: none; } }
+.alerta-hist.grave { background: #fde5e3; border-bottom-color: #e39a95; color: #8c1d18; }
+.alerta-hist.grave .btn { flex: none; }

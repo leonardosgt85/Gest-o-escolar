@@ -11,6 +11,14 @@ const iso = (d) => (d ? String(d instanceof Date ? d.toISOString() : d).slice(0,
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 const r1 = (n) => Math.round(n * 10) / 10;
 const STATUS = { pre_matricula: 'Pré-matrícula', aguardando_documentos: 'Aguardando documentos', aguardando_assinatura: 'Aguardando assinatura', aguardando_parcela: 'Aguardando 1ª parcela', ativa: 'Ativa', nao_renovou: 'Não renovou', transferida: 'Transferida', cancelada: 'Cancelada', concluida: 'Concluída' };
+// comprovante da 1ª parcela fora do prazo da Kedu (ou com problema): ainda não conta como paga
+export const COMPROVANTE_VENCIDO = `exists (select 1 from comprovantes_pagamento x join cobrancas c on c.id = x.cobranca_id join cobranca_planos p on p.id = c.plano_id
+  where p.matricula_id = m.id and p.status <> 'cancelado' and c.numero = 1 and (x.situacao = 'verificar' or (x.situacao = 'aguardando' and x.prazo < (now() at time zone 'America/Cuiaba')::date)))`;
+/** Situação da matrícula. Com a 1ª parcela paga, o que falta é a escola efetivar. */
+export function rotuloMatricula(m) {
+  if (m.status !== 'aguardando_parcela' || !m.parcela1_confirmada_em) return STATUS[m.status] || m.status;
+  return m.comprovante_vencido ? 'Verificar comprovante da 1ª parcela' : '1ª parcela paga, falta efetivar';
+}
 const ROT_DOC = { contrato: 'Contrato de prestação de serviços', termo1: 'Termo de uso de WhatsApp', termo2: 'Termo de uso de imagem em redes sociais' };
 const TIPO = { nova: 'Matrícula', rematricula: 'Rematrícula', retorno: 'Retorno' };
 
@@ -25,7 +33,7 @@ async function pessoa(id, papel) {
 export async function dados(ctx, alunoId, ano) {
   const aluno = await db('alunos').where({ id: alunoId }).first();
   if (!aluno) throw new HttpError(404, 'Aluno não encontrado.');
-  const mats = await db('matriculas').where({ aluno_id: alunoId }).orderBy('ano', 'desc');
+  const mats = await db('matriculas as m').where({ 'm.aluno_id': alunoId }).orderBy('m.ano', 'desc').select('m.*', db.raw(`${COMPROVANTE_VENCIDO} as comprovante_vencido`));
   const mat = mats.find((m) => m.ano === ano) || null;
   const turma = mat?.turma_id ? await db('turmas').where({ id: mat.turma_id }).first() : null;
   // contrato e termos assinados (último arquivo assinado de cada documento, por matrícula)
@@ -37,9 +45,9 @@ export async function dados(ctx, alunoId, ano) {
   const out = {
     aluno: { id: aluno.id, nome: aluno.nome_completo, nascimento: iso(aluno.data_nascimento) },
     ano, anos,
-    matricula: mat ? { id: mat.id, status: mat.status, statusRotulo: STATUS[mat.status] || mat.status, serie: mat.serie, turno: mat.turno, turma: turma ? turma.nome : null } : null,
+    matricula: mat ? { id: mat.id, status: mat.status, statusRotulo: rotuloMatricula(mat), serie: mat.serie, turno: mat.turno, turma: turma ? turma.nome : null } : null,
     permissoes: { notas: nv(ctx, 'academico.diario') >= 1, material: nv(ctx, 'academico.itens') >= 1 },
-    matriculas: mats.map((m) => ({ ano: m.ano, tipo: TIPO[m.tipo] || m.tipo, serie: m.serie, turno: m.turno, status: m.status, statusRotulo: STATUS[m.status] || m.status, docs: docsDe(m.id), assinatura: m.status === 'ativa' || m.status === 'concluida' ? (m.assinatura_modo === 'manual' ? 'Assinatura manual' : 'Assinado (Autentique)') : '—' })),
+    matriculas: mats.map((m) => ({ ano: m.ano, tipo: TIPO[m.tipo] || m.tipo, serie: m.serie, turno: m.turno, status: m.status, statusRotulo: rotuloMatricula(m), docs: docsDe(m.id), assinatura: m.status === 'ativa' || m.status === 'concluida' ? (m.assinatura_modo === 'manual' ? 'Assinatura manual' : 'Assinado (Autentique)') : '—' })),
     responsaveis: (await Promise.all([pessoa(aluno.pai_id, 'Pai'), pessoa(aluno.mae_id, 'Mãe'), pessoa(aluno.resp_pedagogico_id, 'Responsável pedagógico')])).filter(Boolean),
     assinados: mat ? docsDe(mat.id) : [],
     documentos: mat ? DOCS_ALUNO.map(([k, rot]) => { const a = anexos.filter((x) => x.chave === k).pop(); const disp = !a && mat.docs_dispensas?.[k]; return { chave: k, rotulo: disp ? `${rot} (dispensado)` : rot, ok: !!a || !!disp || !!mat.docs_entregues?.[k], arquivo: a ? { id: a.id, matricula_id: mat.id, nome: a.arquivo } : null }; }) : [],
@@ -90,7 +98,7 @@ export async function dados(ctx, alunoId, ano) {
   }
   const falta = out.documentos.filter((d) => !d.ok);
   if (falta.length) out.pendencias.push({ tipo: 'Documento', texto: `${falta.length === 1 ? 'Documento pendente' : 'Documentos pendentes'}: ${falta.map((d) => d.rotulo).join('; ')}.`, bloco: 'documentos' });
-  if (mat && !['ativa', 'concluida'].includes(mat.status)) out.pendencias.push({ tipo: 'Matrícula', texto: `Matrícula ${ano}: ${STATUS[mat.status] || mat.status}.`, bloco: 'matricula' });
+  if (mat && !['ativa', 'concluida'].includes(mat.status)) out.pendencias.push({ tipo: 'Matrícula', texto: `Matrícula ${ano}: ${rotuloMatricula(mat)}.`, bloco: 'matricula' });
 
   // linha do tempo
   const ev = await db('matricula_eventos as e').join('matriculas as m', 'm.id', 'e.matricula_id').where('m.aluno_id', alunoId).select('e.ocorrido_em as created_at', 'e.titulo');

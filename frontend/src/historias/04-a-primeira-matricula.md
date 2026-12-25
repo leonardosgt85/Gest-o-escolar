@@ -97,6 +97,8 @@ No passo da assinatura, clique em **Usar assinatura manual**. Imprima os documen
 
 - Dispense documento só em último caso. Quem confirma com a senha responde pela dispensa.
 - Confira série, turno, responsável e desconto **antes** de enviar para assinatura, porque tudo isso vai escrito no contrato.
-- Use **Recebido na escola** só depois de o dinheiro estar na escola. Pix, boleto e cartão se confirmam sozinhos; o boleto pode levar até 3 dias úteis.
+- Use **Recebido na escola** só depois de o dinheiro estar na escola. O pagamento fica salvo na hora e já libera a matrícula. O selo ao lado da parcela diz se a Kedu já validou: verde é **Validada na Kedu**; amarelo é **Kedu ainda não validou**, e o sistema continua tentando sozinho. Vermelho pede atenção: abra **Secretaria › Baixas na Kedu**, leia o motivo e use **Tentar de novo**.
+- Pix, boleto e cartão se confirmam sozinhos; o boleto pode levar até 2 dias úteis.
+- A família mandou o comprovante do boleto? Use **Tem comprovante** na parcela (ou ela mesma envia pelo link). A parcela vale como paga provisoriamente enquanto a Kedu confirma. Passou de 2 dias úteis sem confirmar: chame a família, verifique presencialmente e registre o resultado em **Secretaria › Baixas na Kedu**. Quem já pagou na escola não deve pagar o boleto.
 - A senha para abrir o boleto são os 5 primeiros números do CPF do responsável.
 - A ficha médica tem informações de saúde da criança. Não deixe a tela aberta no balcão.

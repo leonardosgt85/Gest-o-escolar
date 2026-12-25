@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { db } from './db.js';
 import { modo as modoAutentique, sofficeDisponivel } from './services/autentique.js';
+import { enviarPendentes } from './services/cobrancasService.js';
 import { limparExpiradas } from './services/sessionService.js';
 
 try {
@@ -22,4 +23,11 @@ app.listen(config.port, () => {
     });
   }
 });
+// baixas de parcelas recebidas na escola que a Kedu ainda não validou
+let enviando = false;
+setInterval(() => {
+  if (enviando) return;
+  enviando = true;
+  enviarPendentes().catch((e) => console.error('Baixas pendentes:', e.message)).finally(() => { enviando = false; });
+}, 5 * 60 * 1000).unref();
 setInterval(() => limparExpiradas().catch(() => {}), 60 * 60 * 1000).unref();

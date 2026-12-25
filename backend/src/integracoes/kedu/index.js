@@ -5,7 +5,7 @@ import { HttpError } from '../../util.js';
 
 export * from './operacoes.js';
 export { entrar } from './cliente.js';
-export { FORMAS_NA_ESCOLA, deAviso } from './conversor.js';
+export { FORMAS_NA_ESCOLA, deAviso, ehEstaBaixa, faltaRegistro } from './conversor.js';
 
 export const ambiente = () => config.kedu.ambiente;
 export const ligada = () => !!(config.kedu.email && config.kedu.senha);

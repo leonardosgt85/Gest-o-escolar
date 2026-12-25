@@ -259,7 +259,7 @@ export function useFlash() {
       return () => clearTimeout(t);
     }
   }, [msg]);
-  return { msg, ok: (text: string) => setMsg({ kind: 'ok', text }), erro: (e: unknown) => setMsg({ kind: 'error', text: e instanceof Error ? e.message : String(e) }), clear: () => setMsg(null) };
+  return { msg, ok: (text: string) => setMsg({ kind: 'ok', text }), info: (text: string) => setMsg({ kind: 'info', text }), erro: (e: unknown) => setMsg({ kind: 'error', text: e instanceof Error ? e.message : String(e) }), clear: () => setMsg(null) };
 }
 
 /* ---------- Erro de formulário que some quando o usuário corrige ---------- */

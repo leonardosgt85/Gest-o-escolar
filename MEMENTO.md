@@ -93,3 +93,26 @@ Conferir exige a permissão de incluir aluno; validar exige também alterar alun
 ## Cupons de desconto
 Migração `027_cupons`. Tela em Estrutura da escola > Cupons de desconto (permissão `academico.valores`). O cupom entra no pré-cadastro (escolhido pela secretaria no link ou digitado pela família) e vira o desconto da matrícula, com o motivo.
 Um uso = uma matrícula não cancelada. Código e porcentagem não mudam depois de criados.
+
+## Recebimento na escola com baixa pendente (migração 028)
+- Tabela `recebimentos_escola`: o pagamento recebido na escola é salvo antes de falar com a Kedu e já confirma a 1ª parcela.
+- Situações: `aguardando` (baixa a caminho), `concluida`, `verificar` (precisa de alguém), `cancelada`.
+- Cobrança em `AWAITING_REGISTRATION` não recebe chamada de baixa. A baixa sai pelo aviso da Kedu, pelo botão Atualizar ou pela rotina de 5 minutos do `server.js`.
+- Falhas: novas tentativas em 1, 5, 15, 30 e 60 minutos, até 10; depois vira `verificar`. Sem registro por 48 h, também.
+- Antes de repetir uma baixa, o sistema consulta a cobrança para não baixar duas vezes.
+- Permissão `academico.recebimentos`.
+- Falta validar no sandbox real: mensagem de recusa, prazo de registro e `undoManualPayment`.
+
+## Controle das baixas na Kedu (migração 029)
+- Tela Secretaria > Baixas na Kedu (`/academico/baixas-kedu`): situação, motivo, última tentativa e botão Tentar de novo.
+- "Validada" só depois que uma consulta à Kedu mostra a parcela paga pela nossa baixa (`validada_em`). Aceita e não confirmada em 10 minutos vira problema.
+- Alerta para todos os usuários: baixa com problema (na hora) ou sem validação há mais de 3 horas (`ALERTA_HORAS` em `cobrancasService.js`).
+- Todos podem abrir a tela e tentar de novo. Quem não tem Alunos nem Recebimentos não vê valores, comprovante nem as já validadas. Cancelar recebimento continua exigindo a permissão.
+- Card do dashboard (futuro): usar `resumoBaixas()`; os números já saem em `GET /api/recebimentos`, campo `resumo`.
+
+## Comprovante do boleto: baixa provisória (migração 030)
+- A família envia pelo link (aba Boleto) ou a secretaria anexa em "Tem comprovante" na parcela. O arquivo fica no banco (`comprovantes_pagamento`).
+- Vale como pagamento por 2 dias úteis contados da data do pagamento (`PRAZO_DIAS_UTEIS` em `comprovantesService.js`; feriados bancários em `diasUteis.js`).
+- A rotina consulta a Kedu a cada 30 minutos. Paga: vira definitiva. Prazo vencido: deixa de valer para efetivar, entra no alerta de todos e pede verificação presencial.
+- Verificação: "Pagamento confere" dá mais 2 dias úteis; "Não foi pago" reabre a parcela. As duas exigem escrever o que foi verificado.
+- Enquanto há comprovante em análise, a parcela não oferece boleto, Pix, cartão nem "Recebido na escola".

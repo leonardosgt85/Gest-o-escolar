@@ -35,6 +35,7 @@ export const MODULOS = [
       { chave: 'academico.calendario', nome: 'Calendário Escolar e Horário de Aulas (calendários, legendas, fases e horários)', tipo: 'tela' },
       { chave: 'academico.grade', nome: 'Grade de aulas da turma (grade semanal, aulas previstas, ajustes e componentes da turma)', tipo: 'tela' },
       { chave: 'academico.valores', nome: 'Plano de parcelas do ano letivo (nº de parcelas e vencimento)', tipo: 'tela' },
+      { chave: 'academico.recebimentos', nome: 'Cobranças: registrar e cancelar parcela recebida na escola (financeiro)', tipo: 'binario' },
       { chave: 'academico.itens', nome: 'Material didático e uniformes do aluno (Consulta = vê; Manutenção = registra itens e marca entregas)', tipo: 'tela' },
       { chave: 'academico.itens.pagamento', nome: 'Material e uniformes: lançar/estornar pagamentos e definir valores (financeiro)', tipo: 'binario' },
       { chave: 'academico.itens.liberar', nome: 'Material e uniformes: liberar entrega sem o pagamento (com justificativa)', tipo: 'binario' },

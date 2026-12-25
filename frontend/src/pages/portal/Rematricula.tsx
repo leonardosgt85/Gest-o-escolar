@@ -81,7 +81,7 @@ export default function Rematricula() {
 
   // Enquanto aguarda a assinatura ou o pagamento, confere periodicamente.
   useEffect(() => {
-    if (!e || !e.etapas.assinatura_enviada || e.etapas.parcela || (e.etapas.assinatura && !e.pagamento?.parcela)) return;
+    if (!e || !e.etapas.assinatura_enviada || (e.etapas.parcela && !e.pagamento?.parcela?.comprovante) || (e.etapas.assinatura && !e.pagamento?.parcela)) return;
     const t = setInterval(() => { if (!document.hidden) void carregar(true); }, 15000);
     return () => clearInterval(t);
   }, [e, carregar]);
@@ -97,6 +97,7 @@ export default function Rematricula() {
   if (!e) return <main className="pt-wrap"><div className="pt-card">Carregando…</div></main>;
 
   const { etapas } = e;
+  const emAnalise = !!e.pagamento?.parcela?.comprovante; // paga só pelo comprovante, até a Kedu confirmar
   const nova = e.tipo === 'nova';
   const nome = nova ? 'matrícula' : 'rematrícula';
   const docsOk = e.docs.filter((d) => d.enviado).length;
@@ -113,7 +114,7 @@ export default function Rematricula() {
 
       <ol className="pt-steps" aria-label="Etapas">
         {['Dados', 'Documentos', 'Assinatura', 'Pagamento'].map((n, i) => {
-          const feito = [etapas.dados, etapas.documentos, etapas.assinatura, etapas.parcela][i];
+          const feito = [etapas.dados, etapas.documentos, etapas.assinatura, etapas.parcela && !emAnalise][i];
           return <li key={n} className={feito ? 'ok' : passoAtual === i + 1 ? 'on' : ''}><span>{feito ? '✓' : i + 1}</span>{n}</li>;
         })}
       </ol>
@@ -211,10 +212,11 @@ export default function Rematricula() {
       </section>
 
       <section className="pt-card">
-        <h2>4. Pagamento {etapas.parcela && <span className="pt-tag">confirmado</span>}</h2>
-        {!etapas.parcela && e.pagamento ? (
+        <h2>4. Pagamento {emAnalise ? <span className="pt-tag">em análise</span> : etapas.parcela && <span className="pt-tag">confirmado</span>}</h2>
+        {(!etapas.parcela || emAnalise) && e.pagamento ? (
           <PagamentoFamilia dados={e.pagamento} ocupado={ocupado}
             gerar={() => void acao(() => chama<Estado>(token, 'POST', '/pagamento'), 'Pagamento gerado. Escolha como prefere pagar.')}
+            comprovar={(f, data) => void acao(() => chama<Estado>(token, 'POST', `/pagamento/comprovante?data=${data}&arquivo=${encodeURIComponent(f.name)}`, f, f.type || 'application/octet-stream'), 'Comprovante recebido. Obrigado!')}
             abrir={async (forma) => (await chama<{ url: string }>(token, 'POST', `/pagamento/${forma}`)).url} />
         ) : (
           <p className="pt-muted">{etapas.parcela ? `Recebemos o pagamento da 1ª parcela.${etapas.efetivada ? '' : ` Agora a secretaria confere tudo e conclui a ${nome}.`}` : etapas.assinatura ? `Pague a 1ª parcela conforme combinado com a escola. A secretaria confirma o pagamento e conclui a ${nome}.` : 'O pagamento da 1ª parcela é liberado aqui depois da assinatura.'}</p>

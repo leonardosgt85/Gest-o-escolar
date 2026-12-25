@@ -4,6 +4,7 @@ import { useAuth } from '../auth';
 import { MENU, modulosVisiveis } from '../menu';
 import Icon from './Icon';
 import AlertaHistorico from './AlertaHistorico';
+import AlertaRecebimentos from './AlertaRecebimentos';
 import MenuAjuda from './MenuAjuda';
 
 const CHAVE_COLAPSADO = 'csm.sidebar.colapsado';
@@ -173,6 +174,7 @@ export default function Layout() {
           </div>
         </header>
         <AlertaHistorico />
+        <AlertaRecebimentos />
         <div className="content">
           <Outlet />
         </div>
