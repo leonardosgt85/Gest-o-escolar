@@ -118,7 +118,8 @@ export async function gerar(id, usuarioId, { semGarantia = false } = {}) {
     if (m.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
     if (!e.checks.assinado) throw new HttpError(409, 'As cobranças só são geradas depois da assinatura do contrato.');
     if (e.checks.parcela) throw new HttpError(409, 'A 1ª parcela já foi confirmada à mão. Desfaça a confirmação antes de gerar as cobranças.');
-    const termos = termosDa(m);
+    const termos = kedu.comGarantia() ? await naKedu.termosPara(m) : termosDa(m);
+    if (termos.isento) termosDa(m); // bolsa integral: explica que não há o que cobrar
     const { aluno, responsaveis } = await carregar(m.aluno_id);
     const p = responsaveis[m.responsavel_chave];
     exigeCadastro(p);
@@ -127,7 +128,7 @@ export async function gerar(id, usuarioId, { semGarantia = false } = {}) {
     if (plano?.status === 'ativo') throw new HttpError(409, 'As cobranças desta matrícula já foram geradas.');
     if (plano && plano.ambiente !== kedu.ambiente()) throw new HttpError(409, 'Há uma geração incompleta em outro ambiente da Kedu.');
     const garantido = plano ? plano.garantido : kedu.comGarantia() && !(semGarantia && !termos.cabe);
-    if (garantido && !plano && !termos.cabe) throw new HttpError(409, naKedu.NAO_CABE);
+    if (garantido && !plano && !termos.cabe) throw new HttpError(409, termos.motivo || naKedu.NAO_CABE);
     const criarPlano = async () => { [plano] = await db('cobranca_planos').insert({ matricula_id: id, ambiente: kedu.ambiente(), garantido, identificador: `CSM-${m.ano}-${id}-${crypto.randomBytes(4).toString('hex')}`, criado_por: usuarioId }).returning('*'); };
 
     let remoto; let combinado = termos;
@@ -157,12 +158,12 @@ export async function gerar(id, usuarioId, { semGarantia = false } = {}) {
     if (garantido) {
       const n = ordem.findIndex((c, i) => c.vencimento !== combinado.vencimentos[i]);
       if (n >= 0) parar(`A Kedu gerou a parcela ${n + 1} para ${dataBr(ordem[n].vencimento)}; o certo é ${dataBr(combinado.vencimentos[n])}.`);
-      if (ordem.some((c) => !c.garantida)) parar('A Kedu gerou parcelas sem garantia.');
+      if (ordem.some((c) => c.garantida === false)) parar('A Kedu gerou parcelas sem garantia.');
     }
     await db.transaction(async (trx) => {
       for (const [i, c] of ordem.entries()) await trx('cobrancas').insert({ plano_id: plano.id, numero: i + 1, origem_id: c.codigo, desconto: combinado.desconto, ...campos(c) });
       await trx('cobranca_planos').where({ id: plano.id }).update({ ref_id: remoto.ref, status: 'ativo', sincronizado_em: new Date() });
-      await evento(trx, id, 'cobrancas_geradas', 'Cobranças geradas', `${m.parcelas} parcelas de ${brl(termos.liquido)}${combinado.desconto > 0 ? ` até o vencimento (${brl(combinado.valor)} depois)` : ''} na Kedu (${kedu.ambiente()})${garantido ? ', com garantia' : ', sem garantia'}.`, usuarioId);
+      await evento(trx, id, 'cobrancas_geradas', 'Cobranças geradas', `${m.parcelas} parcelas de ${brl(termos.liquido)}${combinado.desconto > 0 ? ` até o vencimento (${brl(combinado.valor)} depois)` : ''} na Kedu (${kedu.ambiente()})${!garantido ? ', sem garantia' : ordem.every((c) => c.garantida) ? ', com garantia' : ', pelo contrato'}.`, usuarioId);
     });
   });
 }

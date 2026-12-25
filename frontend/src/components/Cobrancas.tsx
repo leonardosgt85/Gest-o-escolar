@@ -10,8 +10,8 @@ import { Alert, Modal, useFlash } from './ui';
 import './cobrancas.css';
 
 interface Recebimento extends Validacao { id: number; situacao: 'aguardando' | 'concluida' | 'verificar'; valor: number; data: string; forma: string; comprovante: string | null; observacao: string | null; erro: string | null; por: string | null; em: string }
-interface Parcela { recebimento: Recebimento | null; comprovante: Comprovante | null; id: number; numero: number; vencimento: string; segunda_via: string | null; valor: number; integral: number; desconto: number; garantida: boolean; status: string; linha_digitavel: string | null; pix: string | null; valor_pago: number | null; pago_em: string | null; forma: string | null }
-interface NaKedu { situacao: 'pendente' | 'enviada' | 'concluida' | 'verificar' | 'cancelando' | null; registro: string | null; erro: string | null; tenta_sozinho: boolean; documento: 'PENDING_VALIDATION' | 'VALIDATED' | 'DENIED' | null; documento_motivo: string | null; garantia_possivel: boolean }
+interface Parcela { recebimento: Recebimento | null; comprovante: Comprovante | null; id: number; numero: number; vencimento: string; segunda_via: string | null; valor: number; integral: number; desconto: number; garantida: boolean | null; status: string; linha_digitavel: string | null; pix: string | null; valor_pago: number | null; pago_em: string | null; forma: string | null }
+interface NaKedu { situacao: 'pendente' | 'enviada' | 'concluida' | 'verificar' | 'cancelando' | null; registro: string | null; erro: string | null; tenta_sozinho: boolean; documento: 'PENDING_VALIDATION' | 'VALIDATED' | 'DENIED' | null; documento_motivo: string | null; garantia_possivel: boolean; garantia_motivo: string | null; pelo_contrato: boolean }
 export interface DadosCobranca { kedu: NaKedu | null; ligada: boolean; ambiente: 'sandbox' | 'producao'; cartao: boolean; situacao: 'criando' | 'ativo' | null; sincronizado_em: string | null; parcelas: Parcela[] }
 
 const STATUS: Record<string, [string, string]> = {
@@ -134,7 +134,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
         <h3>Cobranças</h3>
         {d.ambiente !== 'producao' && <span className="chip warn">Ambiente de testes da Kedu: nada é cobrado</span>}
         {k0?.registro && !problema && <span className="chip ok" title={`Matrícula ${k0.registro}`}>Matrícula na Kedu</span>}
-        {k0 && d.parcelas.length > 0 && <span className={`chip ${d.parcelas.every((p) => p.garantida) ? 'ok' : 'mute'}`}>{d.parcelas.every((p) => p.garantida) ? 'Com garantia' : 'Sem garantia'}</span>}
+        {k0 && d.parcelas.length > 0 && (d.parcelas.every((p) => p.garantida) ? <span className="chip ok">Com garantia</span> : k0.pelo_contrato && d.parcelas.every((p) => p.garantida !== false) ? <span className="chip ok" title="A Kedu não informa a garantia de cada parcela neste ambiente">Geradas pelo contrato</span> : <span className="chip mute">Sem garantia</span>)}
         {k0?.documento === 'PENDING_VALIDATION' && !problema && <span className="chip info">Contrato enviado</span>}
         <span style={{ flex: 1 }} />
         {d.parcelas.length > 0 && podeGravar && <button className="btn btn-sm" disabled={ocupado} onClick={() => void exec(() => api.post(`${url}/atualizar`), 'Situação atualizada.')}><Icon name="refresh" size={14} /> Atualizar</button>}
@@ -149,7 +149,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
       )}
       {!d.parcelas.length ? (
         <div className="cob-vazio">
-          <p>{d.situacao === 'criando' ? 'A geração anterior não terminou. Tente de novo: o que já foi criado é aproveitado e nada é cobrado em dobro.' : podeGerar && semGarantia ? 'Há parcelas de meses que já venceram, e o contrato da Kedu só aceita uma por mês. Por isso, estas parcelas saem sem a garantia da Kedu.' : podeGerar ? 'O contrato está assinado. Gere as parcelas para entregar o boleto ou o Pix à família.' : 'As parcelas são geradas depois da assinatura do contrato.'}</p>
+          <p>{d.situacao === 'criando' ? 'A geração anterior não terminou. Tente de novo: o que já foi criado é aproveitado e nada é cobrado em dobro.' : podeGerar && semGarantia ? k0?.garantia_motivo ? `${k0.garantia_motivo} Se gerar agora, as parcelas saem sem a garantia da Kedu.` : 'Há parcelas de meses que já venceram, e o contrato da Kedu só aceita uma por mês. Por isso, estas parcelas saem sem a garantia da Kedu.' : podeGerar ? 'O contrato está assinado. Gere as parcelas para entregar o boleto ou o Pix à família.' : 'As parcelas são geradas depois da assinatura do contrato.'}</p>
           <button className="btn btn-accent" disabled={ocupado || !podeGerar || !podeGravar} onClick={() => void exec(() => api.post(url, { sem_garantia: semGarantia }), 'Cobranças geradas.')}>{ocupado ? 'Gerando…' : d.situacao === 'criando' ? 'Tentar de novo' : semGarantia ? 'Gerar sem garantia' : 'Gerar cobranças'}</button>
           {d.situacao === 'criando' && podeGravar && <button className="lk" style={{ marginLeft: 12 }} disabled={ocupado} onClick={() => { setErroModal(''); setCancelando(''); }}>Desistir desta geração</button>}
         </div>
@@ -204,7 +204,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
         <Modal title="Cancelar cobranças" onClose={() => !ocupado && setCancelando(null)} footer={<><button className="btn" disabled={ocupado} onClick={() => setCancelando(null)}>Voltar</button><button className="btn btn-danger" disabled={ocupado || cancelando.trim().length < 5} onClick={() => void exec(() => api.post(`${url}/cancelar`, { motivo: cancelando }), 'Cobranças canceladas.', true)}>{d.parcelas.length ? `Cancelar ${d.parcelas.length} parcelas` : 'Desistir da geração'}</button></>}>
           {erroModal && <Alert kind="error">{erroModal}</Alert>}
           <p>{d.parcelas.length ? 'Os boletos e o Pix já entregues à família deixam de valer. Depois você pode gerar outros.' : 'O que a Kedu já tiver criado é cancelado. Depois você pode gerar de novo.'}</p>
-          {d.parcelas.some((p) => p.garantida) && <p><b>Estas parcelas têm a garantia da Kedu.</b> Se você não gerar outras no lugar, ela pode descontar o valor do repasse da escola.</p>}
+          {(d.parcelas.some((p) => p.garantida) || k0?.pelo_contrato) && <p><b>Estas parcelas saíram do contrato, com a garantia da Kedu.</b> Se você não gerar outras no lugar, ela pode descontar o valor do repasse da escola.</p>}
           <div className="field"><label htmlFor="cob-c1">Motivo</label><input className="input" id="cob-c1" value={cancelando} maxLength={200} onChange={(e) => setCancelando(e.target.value)} /></div>
         </Modal>
       )}

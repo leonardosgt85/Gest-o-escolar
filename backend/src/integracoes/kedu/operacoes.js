@@ -89,6 +89,14 @@ export const listarCentrosDeCusto = async () => (await executar('query { costCen
 /** Diagnóstico do Pix: a integração tem chave cadastrada? As últimas cobranças vieram com código? */
 export const chavesPix = async () => (await executar('query { financialIntegrations(take: 20) { items { id pixCode } } }')).financialIntegrations;
 export const ultimasCobrancas = async () => (await executar('query($w: BillingFilterInput, $o: [BillingSortInput!]) { billings(take: 3, where: $w, order: $o) { items { id billingStatus pixCode boletos { pixCode } } } }', { w: { paymentPlan: { companyId: { eq: config.kedu.empresaId } } }, o: [{ id: 'DESC' }] })).billings;
+let regras = null; // muda raramente: guarda por alguns minutos
+/** Dias de vencimento e números de parcelas que a escola tem liberados na Kedu. Lista vazia: a Kedu não informou. */
+export async function regrasDoContrato() {
+  if (regras && Date.now() - regras.em < 10 * 60_000) return regras;
+  const c = (await executar('query($e: Int!) { companies(take: 1, where: { id: { eq: $e } }) { items { id contractInstallmentMaturityOptions contractInstallmentQuantityOptions } } }', { e: config.kedu.empresaId })).companies?.items?.[0];
+  regras = { em: Date.now(), dias: [...(c?.contractInstallmentMaturityOptions || [])].sort((a, b) => a - b), quantidades: [...(c?.contractInstallmentQuantityOptions || [])].sort((a, b) => a - b) };
+  return regras;
+}
 /** Juros, multa e cartão são definidos na escola, dentro da Kedu. */
 export const regrasDaEscola = async () => (await executar('query { companies(take: 20) { items { id interestValue fineValue paymentLink { maxParcels maxExpirationDays tax chargeMethodTypes } } } }')).companies;
 

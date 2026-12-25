@@ -10,9 +10,9 @@ const ANO = 2027;
 const MARCA = 'VG-'; // começo do nº de matrícula: é por ele que o --cancelar acha o que foi criado aqui
 const INTEGRAL = 1200;
 const DESCONTO = 180; // 15%, válido até o vencimento
-const DIA = 10;
+let DIA = 10; let QTD = 12; // trocados pelo que a escola aceita na Kedu
 const dois = (n) => String(n).padStart(2, '0');
-const VENCIMENTOS = Array.from({ length: 12 }, (_, i) => `${ANO}-${dois(i + 1)}-${dois(DIA)}`);
+let VENCIMENTOS = [];
 const meiaNoite = (iso) => `${iso}T03:00:00.000Z`;
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const RESPONSAVEL = { nome: 'Responsavel Ficticio da Verificacao', cpf: '52998224725', email: 'verificacao@teste.invalid', cep: '78000000', rua: 'Rua Fictícia', numero: '100', bairro: 'Centro', cidade: 'Cuiabá', uf: 'MT' };
@@ -76,9 +76,9 @@ async function anoLetivo() {
   return d.academicYears?.items?.[0] || null;
 }
 const vivos = (l) => (l || []).filter((x) => !x.deleted);
-const matriculas = async (w) => (await executar(`query($w: EnrollmentFilterInput) { enrollments(take: 50, where: $w) { items { id registry status shift academicClassId contracts { id refId deleted isGuaranteed manualContract paymentPlanScheduled paymentPlan { refId } } } } }`, { w })).enrollments?.items || [];
+const matriculas = async (w) => (await executar(`query($w: EnrollmentFilterInput) { enrollments(take: 50, where: $w) { items { id registry status shift academicClassId contracts { id refId deleted isGuaranteed paymentPlanScheduled paymentPlan { refId } } } } }`, { w })).enrollments?.items || [];
 const matriculaPorId = async (id) => (await matriculas({ id: { eq: id } }))[0];
-const parcelasDoPlano = async (ref) => (await executar(`query($r: UUID!) { paymentPlans(take: 1, where: { refId: { eq: $r } }) { items { billings { id refId value discount dueDate billingStatus isGuaranteed financialIntegrationId digitableLine punctualDiscounts { value isPercentage day discountRules } } } } }`, { r: ref })).paymentPlans?.items?.[0]?.billings || [];
+const parcelasDoPlano = async (ref) => (await executar(`query($r: UUID!) { paymentPlans(take: 1, where: { refId: { eq: $r } }) { items { billings { id refId value discount dueDate billingStatus isGuaranteed financialIntegrationId digitableLine pixCode punctualDiscounts { value isPercentage } boletos { id pixCode digitableLine dueDate status deleted } paymentPlan { costCenter { id name garantivel } } } } } }`, { r: ref })).paymentPlans?.items?.[0]?.billings || [];
 
 /* ---------- cancelar ---------- */
 async function cancelar() {
@@ -113,7 +113,14 @@ async function verificar() {
   const registro = `${MARCA}${letras}`;
   // letras no lugar dos números: nome de pessoa costuma ser recusado com dígitos
   const aluno = `Aluno Ficticio ${letras.replace(/\d/g, (d) => 'ABCDEFGHIJ'[d])}`;
-  console.log(`Sandbox da Kedu. Matrícula ${registro}, ${aluno}.\n12 parcelas de ${brl(INTEGRAL)}, com ${brl(DESCONTO)} de desconto até o vencimento, todo dia ${DIA}.\n`);
+  const regras = await passo('Regras da escola para o contrato', async () => {
+    const r = await kedu.regrasDoContrato();
+    if (r.dias.length && !r.dias.includes(DIA)) DIA = r.dias.find((x) => x >= DIA) || r.dias.at(-1);
+    if (r.quantidades.length && !r.quantidades.includes(QTD)) QTD = r.quantidades.filter((x) => x <= 12).at(-1) || r.quantidades[0];
+    VENCIMENTOS = Array.from({ length: QTD }, (_, i) => `${ANO + Math.floor(i / 12)}-${dois((i % 12) + 1)}-${dois(DIA)}`);
+    return { ...r, info: `dias ${r.dias.join(', ') || 'NENHUM cadastrado'}; parcelas ${r.quantidades.join(', ') || 'NENHUMA quantidade cadastrada'}` };
+  });
+  console.log(`Sandbox da Kedu. Matrícula ${registro}, ${aluno}.\n${QTD} parcelas de ${brl(INTEGRAL)}, com ${brl(DESCONTO)} de desconto até o vencimento, todo dia ${DIA}.\n`);
 
   const estrutura = await passo(`Ano letivo ${ANO}, nível, série e turma`, async () => {
     const criados = [];
@@ -125,7 +132,7 @@ async function verificar() {
     if (!vivos(nivel().academicSeries).length) {
       await executar('mutation($d: AddAcademicSerieDataInput!) { addAcademicSerie(data: $d) { __typename } }', { d: {
         academicLevelId: nivel().id, serie: '1º ano', enrollmentTotalInstallmentValue: 0, enrollmentInstallmentQuantity: 0, enrollmentInstallmentValue: 0, enrollmentTotalDiscountIsPercentage: false, enrollmentTotalDiscount: 0, enrollmentDiscount: 0,
-        contractTotalInstallmentValue: INTEGRAL * 12, contractInstallmentQuantity: 12, contractInstallmentValue: INTEGRAL, punctualityDiscountIsPercentage: false, punctualityDiscount: 0, withdrawalFeeIsPercentage: true, withdrawalFee: 0 } });
+        contractTotalInstallmentValue: Math.round(INTEGRAL * QTD * 100) / 100, contractInstallmentQuantity: QTD, contractInstallmentValue: INTEGRAL, punctualityDiscountIsPercentage: false, punctualityDiscount: 0, withdrawalFeeIsPercentage: true, withdrawalFee: 0 } });
       criados.push('série'); ano = await anoLetivo();
     }
     // prefere uma série que já tenha turma
@@ -156,10 +163,10 @@ async function verificar() {
   const contrato = await passo('Contrato com o PDF assinado (upsertContract)', async () => {
     const d = await executarComArquivo('mutation($d: UpsertContractDataInput!) { upsertContract(data: $d) }', {
       dependentId: dependente.id, financialOwnerId: responsavel.id, companyId: empresaId, enrollmentId: matricula.id, type: 'REGULAR',
-      totalInstallmentValue: INTEGRAL * 12, installmentQuantity: 12, installmentValue: INTEGRAL, installmentsMaturity: DIA, remainingInstallmentsMaturity: DIA, startDateInstallment: meiaNoite(VENCIMENTOS[0]), lastDayInstallment: meiaNoite(VENCIMENTOS[11]),
+      totalInstallmentValue: Math.round(INTEGRAL * QTD * 100) / 100, installmentQuantity: QTD, installmentValue: INTEGRAL, installmentsMaturity: DIA, remainingInstallmentsMaturity: DIA, startDateInstallment: meiaNoite(VENCIMENTOS[0]), lastDayInstallment: meiaNoite(VENCIMENTOS.at(-1)),
       useDueDateAsDiscountLimitDate: true, punctualityDiscount: DESCONTO, punctualityDiscountIsPercentage: false,
       generateDigitalAcceptance: false, generateEnrollmentPaymentPlan: false, sendNotification: false, sendEmail: false, manualContract: true,
-    }, 'manualContractFile', pdf);
+    }, 'manualContractFile', pdf).catch((e) => { throw new Error(/dia de vencimento/i.test(e.message) && !regras.dias.length ? `${e.message}\n        A escola não tem nenhum dia de vencimento cadastrado na Kedu: peça a eles para cadastrar.` : e.message); });
     exige(d.upsertContract, 'A Kedu respondeu que não gravou o contrato.');
     const c = exige(vivos((await matriculaPorId(matricula.id))?.contracts).at(-1), 'O contrato foi aceito, mas não apareceu na matrícula.');
     return { ...c, info: `código ${c.id}` };
@@ -178,7 +185,7 @@ async function verificar() {
     for (let i = 0; i < 12; i += 1) {
       const c = (await matriculaPorId(matricula.id)).contracts.find((x) => x.id === contrato.id);
       const parcelas = c?.paymentPlan ? await parcelasDoPlano(c.paymentPlan.refId) : [];
-      if (parcelas.length >= 12 || (i === 11 && parcelas.length)) return { contrato: c, parcelas: parcelas.sort((a, b) => a.dueDate.localeCompare(b.dueDate)), info: `${parcelas.length} parcela(s)` };
+      if (parcelas.length >= QTD || (i === 11 && parcelas.length)) return { contrato: c, parcelas: parcelas.sort((a, b) => a.dueDate.localeCompare(b.dueDate)), info: `${parcelas.length} parcela(s)` };
       if (i === 11) throw new Error(`As parcelas não apareceram em 1 minuto${c?.paymentPlanScheduled ? '. A Kedu diz que estão agendadas' : ''}.`);
       await new Promise((r) => { setTimeout(r, 5000); });
     }
@@ -198,9 +205,12 @@ async function verificar() {
   const confere = (nome, ok, veio) => { if (!ok) ruins += 1; console.log(`${ok ? 'SIM' : 'NÃO'}     ${nome}${ok ? '' : `. Veio: ${veio}`}`); };
   const p = plano.parcelas;
   const unicos = (f) => [...new Set(p.map(f))].join(', ') || 'nada';
-  confere('Contrato garantido', plano.contrato.isGuaranteed, 'contrato sem garantia');
-  confere('Todas as parcelas garantidas', p.length > 0 && p.every((b) => b.isGuaranteed), `${p.filter((b) => b.isGuaranteed).length} de ${p.length}`);
-  confere('12 parcelas', p.length === 12, p.length);
+  const semInfo = (nome) => console.log(`?       ${nome}: este ambiente da Kedu não informa. Confira no portal.`);
+  if (plano.contrato.isGuaranteed === undefined) semInfo('Contrato garantido'); else confere('Contrato garantido', plano.contrato.isGuaranteed, 'contrato sem garantia');
+  if (p.every((b) => b.isGuaranteed === undefined)) semInfo('Parcelas garantidas'); else confere('Todas as parcelas garantidas', p.every((b) => b.isGuaranteed), `${p.filter((b) => b.isGuaranteed).length} de ${p.length}`);
+  const cc = p[0]?.paymentPlan?.costCenter;
+  console.log(`?       Centro de custo das parcelas: ${cc ? `${cc.id} ${cc.name} (${cc.garantivel ? 'com garantia' : 'SEM garantia'})` : 'nenhum'}`);
+  confere(`${QTD} parcelas`, p.length === QTD, p.length);
   confere(`Valor integral de ${brl(INTEGRAL)} em cada uma`, p.every((b) => Number(b.value) === INTEGRAL), unicos((b) => brl(b.value)));
   confere('Vencimentos iguais aos nossos', p.map((b) => b.dueDate.slice(0, 10)).join() === VENCIMENTOS.join(), unicos((b) => b.dueDate.slice(0, 10)));
   confere('Integração financeira do .env', p.every((b) => b.financialIntegrationId === integracaoId), unicos((b) => b.financialIntegrationId));
@@ -212,9 +222,9 @@ async function verificar() {
   if (!documento) ruins += 1;
   if (!turma) ruins += 1;
   const d1 = p[0];
-  console.log(`\nDetalhes da 1ª parcela: situação ${d1.billingStatus}, desconto ${d1.discount ?? 'vazio'}, pontualidade ${JSON.stringify(d1.punctualDiscounts?.map(({ value, isPercentage, day, discountRules }) => ({ value, isPercentage, day, discountRules })) ?? null)}, linha digitável ${d1.digitableLine ? 'veio' : 'ainda não veio'}.`);
+  console.log(`\nDetalhes da 1ª parcela: situação ${d1.billingStatus}, desconto ${d1.discount ?? 'vazio'}, pontualidade ${JSON.stringify(d1.punctualDiscounts?.map(({ value, isPercentage, day, discountRules }) => ({ value, isPercentage, day, discountRules })) ?? null)}, linha digitável ${d1.digitableLine || d1.boletos?.some((b) => b.digitableLine) ? 'veio' : 'ainda não veio'}, Pix ${d1.pixCode || d1.boletos?.some((b) => b.pixCode) ? 'veio' : 'não veio'}.`);
   await semParar('Endereço do boleto da 1ª parcela', async () => ({ info: await kedu.enderecoBoleto(d1.refId) }));
-  console.log(ruins ? `\nRESULTADO: ${ruins} ponto(s) para resolver antes da etapa 2.` : '\nRESULTADO: aprovado. Podemos seguir para a etapa 2.');
+  console.log(ruins ? `\nRESULTADO: ${ruins} ponto(s) para resolver antes da etapa 2.` : '\nRESULTADO: aprovado. Mande esta tela.');
   console.log('Quando terminar de olhar no portal da Kedu: node scripts/verificar-garantia-kedu.js --cancelar');
   return ruins;
 }

@@ -1,7 +1,7 @@
 // Verifica a conexão com a Kedu e mostra os códigos para o .env. Só consulta: não cria nem altera nada.
 // Uso, na pasta backend: node scripts/verificar-kedu.js
 import { config } from '../src/config.js';
-import { chavesPix, entrar, ligada, listarCentrosDeCusto, listarEscolas, listarIntegracoes, regrasDaEscola, ultimasCobrancas } from '../src/integracoes/kedu/index.js';
+import { chavesPix, entrar, ligada, listarCentrosDeCusto, listarEscolas, listarIntegracoes, regrasDaEscola, regrasDoContrato, ultimasCobrancas } from '../src/integracoes/kedu/index.js';
 
 console.log(`Endereço: ${config.kedu.url}`);
 if (!ligada()) {
@@ -31,5 +31,6 @@ await mostrar('Centros de custo (KEDU_CENTRO_CUSTO_ID)', listarCentrosDeCusto, (
 await mostrar('Pix: chave cadastrada na integração', chavesPix, (i) => `${i.id}  ${i.pixCode ? 'SIM' : 'NÃO'}${i.id === config.kedu.integracaoId ? '  <- a que o sistema usa' : ''}`);
 await mostrar('Pix: últimas cobranças', ultimasCobrancas, (i) => `${i.id}  ${i.billingStatus}  código Pix: ${i.boletos?.some((b) => b.pixCode) ? 'veio no boleto' : i.pixCode ? 'veio' : 'NÃO veio'}`);
 await mostrar('Juros, multa e cartão', regrasDaEscola, (i) => `escola ${i.id}  juros: ${i.interestValue ?? 'não informado'}  multa: ${i.fineValue ?? 'não informada'}  cartão: ${i.paymentLink?.chargeMethodTypes?.join(', ') || 'NÃO habilitado'}${i.paymentLink?.maxParcels ? ` (até ${i.paymentLink.maxParcels}x)` : ''}  taxa do link: ${i.paymentLink?.tax ?? 'não informada'}`);
-console.log(falhas ? `\n${falhas} de 6 consultas falharam.` : '\nConexão funcionando.');
+await mostrar('Contrato: o que a escola aceita na Kedu', async () => ({ items: [await regrasDoContrato()] }), (r) => `dias de vencimento: ${r.dias.join(', ') || 'NENHUM cadastrado'}\n  número de parcelas: ${r.quantidades.join(', ') || 'NENHUM cadastrado'}`);
+console.log(falhas ? `\n${falhas} de 7 consultas falharam.` : '\nConexão funcionando.');
 process.exitCode = falhas ? 1 : 0;

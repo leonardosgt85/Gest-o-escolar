@@ -114,7 +114,7 @@ export async function garantirEnvio(id, { m, aluno, p }) {
     [linha] = await db('kedu_matriculas').insert({ matricula_id: id, ambiente: kedu.ambiente(), registro, ano: m.ano, proxima_em: emMinutos(5) }).returning('*');
   }
   try {
-    const termos = termosPara(m);
+    const termos = await termosPara(m);
     if (!linha.kedu_id) await enviarMatricula(linha, { m, aluno, p, termos });
     if (termos.cabe && (m.status !== 'ativa' || (!linha.contrato_id && await cabeContratoAinda(id)))) await enviarContrato(linha, id, termos);
     if (linha.situacao === 'pendente' || linha.situacao === 'verificar') await salvar(linha, { situacao: 'enviada' });
@@ -126,10 +126,23 @@ export async function garantirEnvio(id, { m, aluno, p }) {
   return linha;
 }
 
+/** A Kedu só aceita, no contrato, os dias de vencimento e os números de parcelas cadastrados na escola. */
+export function comRegras(t, { dias, quantidades }) {
+  const nao = (motivo) => ({ ...t, cabe: false, motivo });
+  if (!t.cabe) return t;
+  if (dias.length && !dias.includes(t.dia)) return nao(`A Kedu não aceita vencimento no dia ${t.dia} para esta escola. Dias liberados lá: ${dias.join(', ')}. Peça à Kedu para liberar o dia ${t.dia} ou mude o dia no ano letivo.`);
+  if (quantidades.length && !quantidades.includes(t.vencimentos.length)) return nao(`A Kedu não aceita ${t.vencimentos.length} parcelas para esta escola. Quantidades liberadas lá: ${quantidades.join(', ')}.`);
+  const [primeiro, ...demais] = t.vencimentos;
+  const d = Number(primeiro.slice(8));
+  if (!dias.length || dias.includes(d)) return t;
+  // 1º vencimento já passou: vai para o próximo dia liberado do mesmo mês
+  const outro = dias.find((x) => x > d && x <= new Date(Date.UTC(Number(primeiro.slice(0, 4)), Number(primeiro.slice(5, 7)), 0)).getUTCDate());
+  return outro ? { ...t, vencimentos: [`${primeiro.slice(0, 8)}${String(outro).padStart(2, '0')}`, ...demais] } : nao(null);
+}
 /** Efetivada antiga pode não ter valor ou parcelas: isso não impede de estar na relação da Kedu. */
-function termosPara(m) {
+export async function termosPara(m) {
   if (Number(m.desconto_percentual) >= 100) return { valor: Number(m.valor_parcela || 0), desconto: 0, cabe: false, isento: true }; // bolsa integral: matrícula sem cobrança
-  try { return cob.termosDa(m); } catch (e) { if (m.status !== 'ativa') throw e; return { valor: 0, desconto: 0, cabe: false }; }
+  try { return comRegras(cob.termosDa(m), await kedu.regrasDoContrato()); } catch (e) { if (m.status !== 'ativa') throw e; return { valor: 0, desconto: 0, cabe: false }; }
 }
 /** Com cobranças já geradas sem contrato, ou sem o contrato assinado no sistema, não há contrato a criar lá. */
 const cabeContratoAinda = async (id) => !(await cob.planoVivo(id)) && temAssinado(id);
@@ -222,7 +235,7 @@ export async function ligarExistente(m, k) {
 export async function igualarMatricula(id, { m, k, registro }) {
   const linha = (await linhaViva(id)) || (await ligarExistente(m, k));
   const turma = m.turma_id ? await db('turmas').where({ id: m.turma_id }).first() : null;
-  const termos = termosPara(m);
+  const termos = await termosPara(m);
   const estrutura = await estruturaDe(m, termos);
   const turmaKedu = turma ? (await estruturaDe({ ...m, serie: turma.serie }, termos, turma)).turma : null;
   await kedu.atualizarMatricula(k.id, { registro, ano: m.ano, dependente: k.dependente, responsavel: k.responsavel.id, estrutura, turno: m.turno, rematricula: m.tipo === 'rematricula', isento: termos.isento });
@@ -283,11 +296,11 @@ export async function cancelarEnviada(id) {
 export async function resumo(id, plano) {
   const linha = await linhaViva(id);
   if (!linha && !kedu.comGarantia()) return null;
-  let cabe = true;
-  if (!plano && !linha?.contrato_id) { const m = await db('matriculas').where({ id }).first(); try { cabe = cob.termosDa(m).cabe; } catch { /* falta valor ou parcelas: a geração explica */ } }
+  let cabe = true; let motivo = null;
+  if (!plano && !linha?.contrato_id) { const m = await db('matriculas').where({ id }).first(); try { ({ cabe, motivo } = await termosPara(m)); if (Number(m.desconto_percentual) >= 100) cabe = true; } catch { /* falta valor ou parcelas: a geração explica */ } }
   return {
     situacao: linha?.situacao || null, registro: linha?.kedu_id ? linha.registro : null, erro: linha?.erro || null, tenta_sozinho: !!linha?.proxima_em,
-    documento: linha?.documento || null, documento_motivo: linha?.documento_motivo || null, garantia_possivel: cabe,
+    documento: linha?.documento || null, documento_motivo: linha?.documento_motivo || null, garantia_possivel: cabe !== false, garantia_motivo: motivo || null, pelo_contrato: !!plano?.garantido,
   };
 }
 export async function tentarDeNovo(id) {

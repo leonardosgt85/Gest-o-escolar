@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cabeNoContrato, valorNoDia, vencimentos } from '../src/services/cobrancasService.js';
+import { comRegras } from '../src/services/keduMatriculaService.js';
 import { valorPago } from '../src/services/comprovantesService.js';
 import { chaveDaSerie, deCobranca, nivelDaSerie, nomeAceito, paraContrato, paraParcelas, turnoDaKedu } from '../src/integracoes/kedu/conversor.js';
 test('12 parcelas de janeiro a dezembro no dia escolhido', () => { const v = vencimentos(2027, 10, 12, '2026-12-24'); assert.equal(v[0], '2027-01-10'); assert.equal(v[11], '2027-12-10'); assert.equal(v.length, 12); });
@@ -33,3 +34,12 @@ test('desconto do contrato é lido como desconto de pontualidade', () => {
 });
 test('mais de 12 parcelas, passando do ano, também cabem no contrato', () => { assert.equal(cabeNoContrato(vencimentos(2027, 10, 13, '2026-12-24'), 10), true); assert.equal(cabeNoContrato(vencimentos(2027, 31, 14, '2026-12-24'), 31), true); });
 test('comprovante segue a regra do desconto, e a Kedu manda quando confirma', () => { const x = { integral: 1200, desconto: 180, vencimento: '2027-01-10', data: '2027-01-11', status_cobranca: 'PENDING', valor_pago: null }; assert.equal(valorPago(x), 1020); assert.equal(valorPago({ ...x, data: '2027-01-12' }), 1200); assert.equal(valorPago({ ...x, status_cobranca: 'PAID', valor_pago: '1255.50' }), 1255.5); });
+test('dias e quantidades liberados na Kedu são respeitados', () => {
+  const t = (base, dia = 10, n = 12) => { const v = vencimentos(2027, dia, n, base); return { dia, vencimentos: v, cabe: cabeNoContrato(v, dia) }; };
+  const r = { dias: [5, 10, 15, 20], quantidades: [] };
+  assert.equal(comRegras(t('2026-12-25'), r).vencimentos[0], '2027-01-10');
+  assert.equal(comRegras(t('2027-01-09'), r).vencimentos[0], '2027-01-15'); // 12/01 não é liberado
+  assert.equal(comRegras(t('2027-01-20'), r).cabe, false); // não sobra dia liberado em janeiro
+  assert.match(comRegras(t('2026-12-25', 7), r).motivo, /dia 7.*5, 10, 15, 20/); assert.match(comRegras(t('2026-12-25'), { dias: [], quantidades: [6, 10] }).motivo, /12 parcelas.*6, 10/);
+  assert.equal(comRegras(t('2027-01-09'), { dias: [], quantidades: [] }).vencimentos[0], '2027-01-12'); // Kedu não informou: segue como estava
+});

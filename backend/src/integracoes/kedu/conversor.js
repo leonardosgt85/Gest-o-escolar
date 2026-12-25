@@ -56,7 +56,7 @@ const boletoAtual = (b) => (b.boletos || []).filter((x) => !x.deleted && !['CANC
 
 /** Cobrança da Kedu → parcela do sistema. `origem` é a 1ª via: as 2ªs vias apontam para ela. */
 export const deCobranca = (b) => { const bol = boletoAtual(b); const segunda = soData(bol?.dueDate); return {
-  codigo: b.id, origem: b.firstBillingId || b.id, ref: b.refId, vencimento: soData(b.dueDate), valor: Number(b.value), desconto: descontoDe(b), garantida: b.isGuaranteed === true, status: b.billingStatus || 'PENDING',
+  codigo: b.id, origem: b.firstBillingId || b.id, ref: b.refId, vencimento: soData(b.dueDate), valor: Number(b.value), desconto: descontoDe(b), garantida: b.isGuaranteed ?? null, status: b.billingStatus || 'PENDING',
   segunda_via: segunda && segunda > soData(b.dueDate) ? segunda : null, linha_digitavel: bol?.digitableLine || b.digitableLine, pix: bol?.pixCode || b.pixCode, valor_pago: b.amountPaid == null ? null : Number(b.amountPaid), pago_em: soData(b.paymentDate), forma: b.paymentType, manual: b.isManualPayment === true,
 }; };
 

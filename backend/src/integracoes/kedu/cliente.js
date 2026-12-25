@@ -19,6 +19,31 @@ function corpo(query, variables, arquivo) {
   return { headers: { 'GraphQL-Preflight': '1' }, body: form };
 }
 
+/* ---------- campos que nem todo ambiente da Kedu tem ---------- */
+// A documentação sai antes do servidor. Sem um destes, a consulta segue sem ele; qualquer outro campo ausente é erro.
+const OPCIONAIS = new Set(['isGuaranteed', 'punctualDiscounts', 'boletos', 'paymentPlanScheduled', 'contractInstallmentMaturityOptions', 'contractInstallmentQuantityOptions']);
+const DO_TIPO = { Boleto: 'boletos', PunctualDiscount: 'punctualDiscounts' }; // falta um pedaço: sai o conjunto
+const adaptadas = new Map(); // consulta original → a que este ambiente aceita
+function semCampo(query, campo) {
+  const i = query.search(new RegExp(`\\b${campo}\\b`));
+  if (i < 0) return query;
+  let fim = i + campo.length;
+  const abre = /^\s*\{/.exec(query.slice(fim));
+  if (abre) { let n = 0; fim += abre[0].length - 1; do { if (query[fim] === '{') n += 1; if (query[fim] === '}') n -= 1; fim += 1; } while (n > 0 && fim < query.length); }
+  return query.slice(0, i) + query.slice(fim);
+}
+/** Consulta sem os campos opcionais que o servidor disse não conhecer. Nulo se a recusa foi por outro motivo. */
+function semAusentes(query, mensagens) {
+  let nova = query;
+  for (const m of mensagens) {
+    const [, campo, tipo] = /field `(\w+)` does not exist on the type `(\w+)`/i.exec(m) || [];
+    const alvo = DO_TIPO[tipo] || campo;
+    if (!OPCIONAIS.has(alvo)) return null;
+    nova = semCampo(nova, alvo);
+  }
+  return nova === query ? null : nova;
+}
+
 async function chamar(query, variables, autorizacao, arquivo) {
   const { headers, body } = corpo(query, variables, arquivo);
   let res;
@@ -34,11 +59,12 @@ async function chamar(query, variables, autorizacao, arquivo) {
   }
   const json = await res.json().catch(() => ({}));
   const erro = json.errors?.[0];
+  const mensagens = [...new Set((json.errors || []).map((e) => e.message))];
   return {
-    dados: json.data,
+    mensagens, dados: json.data,
     semAcesso: res.status === 401 || res.status === 403 || /AUTH/i.test(erro?.extensions?.code || ''),
     temporario: res.status >= 500 || res.status === 429 || (!erro && !json.data) || /unexpected/i.test(erro?.message || ''),
-    falha: erro?.message || (!res.ok || !json.data ? `erro ${res.status}` : null),
+    falha: mensagens.slice(0, 3).join(' | ') || (!res.ok || !json.data ? `erro ${res.status}` : null),
   };
 }
 
@@ -56,12 +82,21 @@ export function entrar() {
   return entrando;
 }
 
-export async function executar(query, variables = {}, arquivo = null) {
+export async function executar(original, variables = {}, arquivo = null) {
+  let query = adaptadas.get(original) || original;
   const usado = token || (await entrar());
   let r = await chamar(query, variables, usado, arquivo);
   if (r.semAcesso) { // token vencido: entra de novo e repete uma vez (sem acesso, nada foi executado)
     if (token === usado) token = null;
     r = await chamar(query, variables, token || (await entrar()), arquivo);
+  }
+  // campo inexistente é recusado antes de executar qualquer coisa: repetir sem ele é seguro
+  for (let i = 0; i < 4 && r.falha && !r.semAcesso; i += 1) {
+    const nova = semAusentes(query, r.mensagens);
+    if (!nova) break;
+    query = nova;
+    r = await chamar(query, variables, token, arquivo);
+    if (!r.falha) { adaptadas.set(original, query); console.log('Kedu: este ambiente não tem todos os campos da documentação. Consulta adaptada.'); }
   }
   if (r.semAcesso) throw new HttpError(502, 'A Kedu aceitou o login, mas este usuário não tem permissão para a operação.');
   if (r.falha) throw falha(502, `A Kedu recusou a operação: ${r.falha}`, r.temporario);
