@@ -3,14 +3,15 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api, qs } from '../../api';
 import { ACESSO, useAuth } from '../../auth';
 import { Alert, Crumbs, Modal, Tabs, useConfirmar, useFlash } from '../../components/ui';
+import EscolhaProfessores, { alteradas, escolhasDe, type Escolhas, type LinhaProfessor, type Quadro } from '../../components/ProfessoresTurma';
 import '../academico/calendario.css';
 
-interface Linha { dia_semana: number; aula: number; disciplina_id: number; disciplina?: string; professor_id: number | null; professor?: string | null }
+interface Linha { dia_semana: number; aula: number; disciplina_id: number; disciplina?: string; professor?: string | null }
 interface Grade {
   turma: { id: number; ano: number; serie: string; nome: string; turno: string; horario_aula_id: number | null; data_inicio: string | null };
   horario: { id: number; descricao: string } | null;
   disciplinas: { id: number; nome: string; sigla: string | null; na_turma: boolean }[];
-  professores: { id: number; nome: string; disciplinas: number[] }[];
+  professores: { id: number; nome: string; disciplina_id: number }[]; choques?: string[];
   tempos: { aula: number; inicio: string; fim: string; intervalo_apos: boolean }[];
   versoes: string[]; vigente_desde: string | null; linhas: Linha[]; todas: Record<string, Linha[]>;
 }
@@ -26,6 +27,7 @@ export default function TurmaGrade() {
   const nav = useNavigate();
   const { can } = useAuth();
   const manutGrade = can('academico.grade', ACESSO.manutencao);
+  const manutProf = manutGrade || can('gerencial.cadastros', ACESSO.manutencao);
   const flash = useFlash();
   const conf = useConfirmar();
   const [g, setG] = useState<Grade | null>(null);
@@ -34,7 +36,7 @@ export default function TurmaGrade() {
   const [pend, setPend] = useState<Pendencia | null>(null);
   const n = pend?.n || 0;
   const guarda = useCallback(async (seguir: () => void) => {
-    if (n && !(await conf.pedir({ titulo: 'Alterações não salvas', texto: <>Há <b>{n}</b> alteração(ões) não salvas na grade. Se continuar, elas serão descartadas.</>, confirmar: 'Descartar e continuar', cancelar: 'Ficar e salvar', perigo: true }))) return;
+    if (n && !(await conf.pedir({ titulo: 'Alterações não salvas', texto: <>Há <b>{n}</b> alteração(ões) não salvas nesta aba. Se continuar, elas serão descartadas.</>, confirmar: 'Descartar e continuar', cancelar: 'Ficar e salvar', perigo: true }))) return;
     if (n) pend?.descartar();
     seguir();
   }, [n, pend, conf]);
@@ -68,10 +70,11 @@ export default function TurmaGrade() {
       </div>
       {flash.msg && <Alert kind={flash.msg.kind} onClose={flash.clear}>{flash.msg.text}</Alert>}
       {conf.dialog}
-      <Tabs tabs={['Grade de Aulas', 'Aulas Previstas', 'C.H. da turma']} active={aba} onChange={(i) => void guarda(() => setAba(i))} />
-      {g && aba === 0 && <GradeAulas g={g} manut={manutGrade} flash={flash} conf={conf} onSalvo={(novo) => setG(novo)} recarregar={() => void carregar()} onPendente={setPend} />}
-      {g && aba === 1 && <AulasPrevistas g={g} manut={manutGrade} flash={flash} conf={conf} />}
-      {g && aba === 2 && <Componentes g={g} manut={manutGrade} flash={flash} />}
+      <Tabs tabs={['Professores', 'Grade de Aulas', 'Aulas Previstas', 'C.H. da turma']} active={aba} onChange={(i) => void guarda(() => setAba(i))} />
+      {g && aba === 0 && <ProfessoresDaTurma turma={g.turma} manut={manutProf} flash={flash} onPendente={setPend} onSalvo={() => void carregar()} />}
+      {g && aba === 1 && <GradeAulas g={g} irProfessores={() => void guarda(() => setAba(0))} manut={manutGrade} flash={flash} conf={conf} onSalvo={(novo) => setG(novo)} recarregar={() => void carregar()} onPendente={setPend} />}
+      {g && aba === 2 && <AulasPrevistas g={g} manut={manutGrade} flash={flash} conf={conf} />}
+      {g && aba === 3 && <Componentes g={g} manut={manutGrade} flash={flash} />}
       <div className="footer-bar cal-noprint">
         <button className="btn" onClick={() => void guarda(() => nav('/gerencial/cadastros/turmas'))}>Voltar</button>
         <div className="spacer" />
@@ -87,20 +90,49 @@ export default function TurmaGrade() {
   );
 }
 
-function GradeAulas({ g, manut, flash, conf, onSalvo, recarregar, onPendente }: { g: Grade; manut: boolean; flash: ReturnType<typeof useFlash>; conf: ReturnType<typeof useConfirmar>; onSalvo: (g: Grade) => void; recarregar: () => void; onPendente: (p: Pendencia | null) => void }) {
+/** Um professor para cada disciplina da turma. É o mesmo quadro da tela Disciplinas e professores. */
+function ProfessoresDaTurma({ turma, manut, flash, onPendente, onSalvo }: { turma: Grade['turma']; manut: boolean; flash: ReturnType<typeof useFlash>; onPendente: (p: Pendencia | null) => void; onSalvo: () => void }) {
+  const [q, setQ] = useState<Quadro | null>(null);
+  const [valor, setValor] = useState<Escolhas>({});
+  const linhas = useMemo<LinhaProfessor[]>(() => {
+    const t = q?.turmas.find((x) => x.id === turma.id);
+    return (q?.disciplinas || []).filter((d) => t?.disciplinas.includes(d.id)).map((d) => ({ turma_id: turma.id, disciplina_id: d.id, rotulo: d.nome }));
+  }, [q, turma.id]);
+  useEffect(() => { api.get<Quadro>(`/professores/turmas${qs({ ano: turma.ano })}`).then(setQ).catch(flash.erro); }, [turma.id, turma.ano]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (q) setValor(escolhasDe(q, linhas)); }, [q, linhas]);
+  const mudou = q ? alteradas(q, linhas, valor) : [];
+  const acoes = useRef({ salvar: async () => {}, descartar: () => {} });
+  acoes.current = {
+    salvar: async () => { try { const novo = await api.put<Quadro>('/professores/turmas', { ano: turma.ano, itens: mudou }); setQ(novo); flash.ok('Professores da turma gravados.'); onSalvo(); } catch (e) { flash.erro(e); } },
+    descartar: () => { if (q) setValor(escolhasDe(q, linhas)); },
+  };
+  useEffect(() => { onPendente(mudou.length ? { n: mudou.length, rotulo: 'Gravar professores', salvar: () => acoes.current.salvar(), descartar: () => acoes.current.descartar() } : null); }, [mudou.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPendente(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!q) return <p className="muted" role="status">Carregando…</p>;
+  const choques = q.choques.filter((c) => c.includes(`${turma.serie} ${turma.nome}`));
+  return (
+    <div className="card" style={{ maxWidth: 760 }}>
+      <p className="muted" style={{ marginTop: 0 }}>O professor só vê no diário as turmas em que está aqui. Quem deixa a turma continua vendo o que lançou, só para consulta.</p>
+      {choques.length > 0 && <Alert kind="info"><b>Mesma hora em duas turmas:</b> {choques.join(' ')}</Alert>}
+      {linhas.length ? <EscolhaProfessores quadro={q} linhas={linhas} valor={valor} onChange={setValor} travado={!manut} todas="Um professor para todas" /> : <Alert kind="info">Esta turma ainda não tem disciplinas. Monte a matriz de {turma.serie} em {turma.ano} em Estrutura da escola › Matriz curricular.</Alert>}
+    </div>
+  );
+}
+
+function GradeAulas({ g, manut, irProfessores, flash, conf, onSalvo, recarregar, onPendente }: { g: Grade; manut: boolean; irProfessores: () => void; flash: ReturnType<typeof useFlash>; conf: ReturnType<typeof useConfirmar>; onSalvo: (g: Grade) => void; recarregar: () => void; onPendente: (p: Pendencia | null) => void }) {
   const [versao, setVersao] = useState(g.vigente_desde || '');
   const [nova, setNova] = useState(!g.versoes.length);
   const [vig, setVig] = useState(g.vigente_desde || g.turma.data_inicio || `${g.turma.ano}-01-01`);
   const [dia, setDia] = useState(1);
-  const [mapa, setMapa] = useState<Map<string, { disciplina_id: number; professor_id: number | null }>>(new Map());
+  const [mapa, setMapa] = useState<Map<string, { disciplina_id: number }>>(new Map());
   const [copiar, setCopiar] = useState(false);
-  const base = useMemo(() => new Map((versao ? g.todas[versao] || [] : []).map((l) => [`${l.dia_semana}-${l.aula}`, { disciplina_id: l.disciplina_id, professor_id: l.professor_id }])), [versao, g]);
+  const base = useMemo(() => new Map((versao ? g.todas[versao] || [] : []).map((l) => [`${l.dia_semana}-${l.aula}`, { disciplina_id: l.disciplina_id }])), [versao, g]);
   const restaurar = useCallback(() => { setMapa(new Map(base)); if (versao) setVig(versao); }, [base, versao]);
   useEffect(() => { restaurar(); }, [restaurar]);
   // nº de alterações: aulas diferentes da versão carregada + a data de vigência (nova versão ou data trocada)
   const nAlt = useMemo(() => {
     let c = 0;
-    for (const k of new Set([...base.keys(), ...mapa.keys()])) { const a = base.get(k), b = mapa.get(k); if (a?.disciplina_id !== b?.disciplina_id || (a?.professor_id ?? null) !== (b?.professor_id ?? null)) c++; }
+    for (const k of new Set([...base.keys(), ...mapa.keys()])) { const a = base.get(k), b = mapa.get(k); if (a?.disciplina_id !== b?.disciplina_id) c++; }
     if ((nova && g.versoes.length) || (!nova && versao && vig !== versao) || (!g.versoes.length && mapa.size && c === 0)) c++;
     return manut ? c : 0;
   }, [base, mapa, nova, versao, vig, g.versoes.length, manut]);
@@ -115,21 +147,16 @@ function GradeAulas({ g, manut, flash, conf, onSalvo, recarregar, onPendente }: 
   }, [g.tempos, mapa]);
   const tempoDe = (a: number) => g.tempos.find((t) => t.aula === a);
   const nomeDisc = new Map(g.disciplinas.map((d) => [d.id, d.nome]));
-  const set = (k: string, campo: 'disciplina_id' | 'professor_id', v: string) => {
-    setMapa((m) => {
-      const n = new Map(m); const atual = n.get(k) || { disciplina_id: 0, professor_id: null };
-      const prox = { ...atual, [campo]: v ? Number(v) : campo === 'professor_id' ? null : 0 };
-      if (campo === 'disciplina_id' && atual.disciplina_id !== prox.disciplina_id) prox.professor_id = null;
-      if (!prox.disciplina_id) n.delete(k); else n.set(k, prox);
-      return n;
-    });
-  };
+  // professor da turma na disciplina; a grade não escolhe professor, só mostra
+  const quem = new Map(g.professores.map((p) => [p.disciplina_id, p.nome]));
+  const set = (k: string, v: string) => setMapa((m) => { const n = new Map(m); if (v) n.set(k, { disciplina_id: Number(v) }); else n.delete(k); return n; });
   async function salvar() {
     if (!manut) return;
     try {
       const linhas = [...mapa.entries()].map(([k, v]) => ({ dia_semana: Number(k.split('-')[0]), aula: Number(k.split('-')[1]), ...v }));
       const r = await api.put<Grade>(`/calendario/turmas/${g.turma.id}/grade`, { vigente_desde: vig, linhas });
-      flash.ok(nova && versao !== vig ? `Nova versão da grade, vigente desde ${br(vig)}. As datas anteriores seguem a versão anterior.` : 'Grade salva.');
+      const feito = nova && versao !== vig ? `Nova versão da grade, vigente desde ${br(vig)}. As datas anteriores seguem a versão anterior.` : 'Grade salva.';
+      if (r.choques?.length) flash.info(`${feito} Atenção: ${r.choques.join(' ')}`); else flash.ok(feito);
       setNova(false); onSalvo(r); setVersao(vig);
     } catch (e) { flash.erro(e); }
   }
@@ -181,23 +208,19 @@ function GradeAulas({ g, manut, flash, conf, onSalvo, recarregar, onPendente }: 
           <tbody>
             {aulas.map((a) => {
               const k = `${dia}-${a}`; const v = mapa.get(k); const t = tempoDe(a);
-              const profs = g.professores.filter((p) => v && p.disciplinas.includes(v.disciplina_id));
               return (
                 <tr key={k}>
                   <td><b>{a}ª</b></td>
                   <td>{t ? `${hm(t.inicio)}–${hm(t.fim)}` : '—'}{t?.intervalo_apos && <small className="muted" style={{ display: 'block' }}>intervalo depois</small>}</td>
                   <td>
-                    <select className="input" aria-label={`Disciplina da ${a}ª aula de ${DIAS[dia - 1]}`} disabled={!manut} value={v?.disciplina_id || ''} onChange={(e) => set(k, 'disciplina_id', e.target.value)}>
+                    <select className="input" aria-label={`Disciplina da ${a}ª aula de ${DIAS[dia - 1]}`} disabled={!manut} value={v?.disciplina_id || ''} onChange={(e) => set(k, e.target.value)}>
                       <option value="">—</option>
                       <optgroup label="Da matriz da turma">{g.disciplinas.filter((d) => d.na_turma).map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}</optgroup>
                       <optgroup label="Outras">{g.disciplinas.filter((d) => !d.na_turma).map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}</optgroup>
                     </select>
                   </td>
                   <td>
-                    <select className="input" aria-label={`Professor da ${a}ª aula de ${DIAS[dia - 1]}`} disabled={!manut || !v} value={v?.professor_id || ''} onChange={(e) => set(k, 'professor_id', e.target.value)}>
-                      <option value="">{v && !profs.length ? 'Nenhum professor nesta disciplina' : '—'}</option>
-                      {profs.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-                    </select>
+                    {v ? quem.get(v.disciplina_id) || <button type="button" className="lk" onClick={irProfessores}>Sem professor</button> : '—'}
                   </td>
                 </tr>
               );
@@ -215,7 +238,7 @@ function GradeAulas({ g, manut, flash, conf, onSalvo, recarregar, onPendente }: 
               {aulas.map((a) => (
                 <tr key={a}>
                   <td><b>{a}ª</b>{tempoDe(a) && <small className="muted" style={{ display: 'block' }}>{hm(tempoDe(a)!.inicio)}–{hm(tempoDe(a)!.fim)}</small>}</td>
-                  {Array.from({ length: diasVis }, (_, i) => { const v = mapa.get(`${i + 1}-${a}`); return <td key={i}>{v ? nomeDisc.get(v.disciplina_id) : ''}{v?.professor_id && <small className="muted" style={{ display: 'block' }}>{g.professores.find((p) => p.id === v.professor_id)?.nome}</small>}</td>; })}
+                  {Array.from({ length: diasVis }, (_, i) => { const v = mapa.get(`${i + 1}-${a}`); return <td key={i}>{v ? nomeDisc.get(v.disciplina_id) : ''}{v && quem.get(v.disciplina_id) && <small className="muted" style={{ display: 'block' }}>{quem.get(v.disciplina_id)}</small>}</td>; })}
                 </tr>
               ))}
             </tbody>
@@ -239,7 +262,7 @@ function CopiarGrade({ g, onClose, onOk }: { g: Grade; onClose: () => void; onOk
       <Alert>{erro}</Alert>
       <div className="field"><label htmlFor="cg-de">Turma de origem ({g.turma.ano})</label><select id="cg-de" className="input" value={de} onChange={(e) => setDe(e.target.value)}><option value="">Escolha…</option>{turmas.map((t) => <option key={t.id} value={t.id}>{t.serie} {t.nome} · {t.turno}</option>)}</select></div>
       <div className="field"><label htmlFor="cg-vig">Vigente desde</label><input id="cg-vig" className="input" type="date" value={vig} onChange={(e) => setVig(e.target.value)} /></div>
-      <p className="muted">Copia a grade atual da turma escolhida (disciplinas e professores). Se já houver uma versão com a mesma data, ela é substituída.</p>
+      <p className="muted">Copia a grade atual da turma escolhida (só as aulas; os professores são os desta turma). Se já houver uma versão com a mesma data, ela é substituída.</p>
     </Modal>
   );
 }

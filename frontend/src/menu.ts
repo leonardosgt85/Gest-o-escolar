@@ -11,7 +11,7 @@ export interface MenuItem {
   descricao: string; // texto do card no hub do módulo
   icone: IconName;
   to: string;
-  perm: string; // permissão mínima (consulta) para o item aparecer
+  perm: string; min?: number; // permissão mínima (consulta) para o item aparecer
   permAlt?: string; // permissão alternativa: basta uma das duas
   oculto?: boolean; // existe (rota e permissão ativas), mas não aparece no menu nem no hub
   breve?: boolean; // ainda não implementado: só aparece no hub, como "Em breve"
@@ -53,6 +53,7 @@ export const MENU: MenuModule[] = [
     rotas: ['/academico/calendario', '/academico/horarios'],
     items: [
       { label: 'Diário de Classe', descricao: 'Chamada e provas por turma (sala) e disciplina, lançadas pelo professor.', icone: 'diario', to: '/academico/diario', perm: 'academico.diario' },
+      { label: 'Substituições', descricao: 'Professor faltou: quem cobre a turma no dia, com acesso temporário ao diário.', icone: 'pessoas', to: '/academico/substituicoes', perm: 'academico.diario', min: 2 },
       { label: 'Calendário Escolar', descricao: 'Calendário por ano: dias letivos, feriados, recessos e bimestres (fases). Base das aulas previstas e do diário.', icone: 'dashboard', to: '/academico/calendario', perm: 'academico.calendario' },
       { label: 'Horário de Aulas', descricao: 'Horários (matutino, vespertino…) com os tempos de cada aula: início, fim e intervalo.', icone: 'refresh', to: '/academico/horarios', perm: 'academico.calendario' },
       { label: 'Carga horária', descricao: 'Meta da matriz × aulas previstas × aulas dadas, por turma e disciplina, no ano ou no bimestre, com PDF.', icone: 'relatorios', to: '/academico/relatorios/carga-horaria', perm: 'academico.diario' },
@@ -94,7 +95,7 @@ export function modulosVisiveis(moduloAtivo: (m: string) => boolean, can: (perm:
   return MENU.filter((m) => moduloAtivo(m.modulo))
     .map((m) => ({
       ...m,
-      items: m.items.filter((i) => !i.breve && !i.oculto && (can(i.perm, 1) || (!!i.permAlt && can(i.permAlt, 1)))),
+      items: m.items.filter((i) => !i.breve && !i.oculto && (can(i.perm, i.min ?? 1) || (!!i.permAlt && can(i.permAlt, 1)))),
       proximos: m.items.filter((i) => i.breve && can(i.perm, 1)),
     }))
     .filter((m) => m.items.length > 0);

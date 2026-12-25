@@ -29,6 +29,7 @@ import { processarWebhook } from './services/matriculasService.js';
 import { avisoValido } from './integracoes/kedu/index.js';
 import historicoRoutes from './routes/historico.js';
 import relacaoKeduRoutes from './routes/relacaoKedu.js';
+import professoresRoutes from './routes/professores.js';
 import { receber as receberAviso } from './services/keduPagamentosService.js';
 import { OPCOES } from './fields.js';
 
@@ -75,6 +76,7 @@ export function createApp() {
   app.use('/api/configuracoes', requireAuth, configuracoesRoutes);
   app.use('/api/recebimentos', requireAuth, recebimentosRoutes);
   app.use('/api/relacao-kedu', requireAuth, relacaoKeduRoutes);
+  app.use('/api/professores', requireAuth, professoresRoutes);
   app.use('/api/cupons', requireAuth, cuponsRoutes);
   app.use('/api/dashboard', requireAuth, dashboardRoutes);
   app.use('/api/pre-cadastros', requireAuth, preCadastrosRoutes);

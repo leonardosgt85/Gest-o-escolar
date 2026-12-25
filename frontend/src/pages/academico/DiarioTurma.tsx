@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
 import { Alert, Crumbs, Tabs, useConfirmar, useFlash } from '../../components/ui';
 import './calendario.css';
@@ -7,7 +7,7 @@ import './calendario.css';
 interface Aluno { id: number; nome_completo: string }
 interface CalInfo { semCalendario: boolean; aviso?: string; calendario?: { descricao: string }; periodo?: { inicio: string; fim: string }; bloquearNaoLetivo: boolean; naoLetivos?: { data: string; legenda: string }[]; diasGrade?: number[] | null; fases?: { numero: number; inicio: string; fim: string | null }[]; ch?: { dadas: number; previstas: number; meta: number | null; situacao: string } }
 interface DiaCal { bimestre: number; letivo: boolean | null; legenda?: string | null; avisos: string[]; bloqueio: string | null; semCalendario: boolean }
-interface Info { turma: { id: number; serie: string; nome: string; turno: string; ano: number }; disciplina: { id: number; nome: string }; podeLancar: boolean; diasAula: number[]; alunos: Aluno[]; calendario?: CalInfo }
+interface Info { turma: { id: number; serie: string; nome: string; turno: string; ano: number }; disciplina: { id: number; nome: string }; podeLancar: boolean; substituto?: { data: string; acesso_ate: string; titular: string | null }[]; diasAula: number[]; alunos: Aluno[]; calendario?: CalInfo }
 interface LinhaResumo { aluno_id: number; nome: string; presenca: Record<string, string>; faltas: number; notas: Record<string, number>; media: number | null; dispensado: boolean }
 interface Avaliacao { id: number; sigla: string; nome: string; tipo: string; valor_min: number; valor_max: number }
 interface Resumo { dias: { data: string; aulas: number; conteudo: string | null }[]; linhas: LinhaResumo[]; podeLancar: boolean; avaliacoes: Avaliacao[]; esquema: { descricao: string; formula: string; regra: string }; media: number; notaDispensa: number; mediaClasse: number | null }
@@ -39,6 +39,7 @@ export default function DiarioTurma() {
   const nav = useNavigate();
   const flash = useFlash();
   const conf = useConfirmar();
+  const [sp] = useSearchParams();
   const base = `/diario/${turmaId}/${did}`;
   const [info, setInfo] = useState<Info | null>(null);
   const [aba, setAba] = useState(0);
@@ -77,6 +78,9 @@ export default function DiarioTurma() {
       const nl = new Set((i.calendario?.naoLetivos || []).map((d) => d.data));
       let d0 = max;
       if (i.calendario && !i.calendario.semCalendario && i.calendario.bloquearNaoLetivo) for (let k = 0; k < 40 && nl.has(d0) && d0 > ini; k++) d0 = somaDias(d0, -1);
+      // substituto: só existe o dia dele
+      const subs = i.substituto || [];
+      if (subs.length && !i.podeLancar) { const meu = subs.find((x) => x.data === sp.get('dia')) || subs[subs.length - 1]; setData(meu.data); setBim(bimDaData(meu.data, i.calendario?.fases)); return; }
       // ao abrir um diário começa sempre em hoje (ou no último dia letivo até hoje); não herda a data do diário anterior
       setData(d0);
       setBim(bimDaData(max, i.calendario?.fases));
@@ -117,10 +121,26 @@ export default function DiarioTurma() {
     if (sujo && !(await conf.pedir({ titulo: 'Marcações não salvas', texto: 'Há marcações não salvas nesta chamada. Descartar e mudar de data?', confirmar: 'Descartar e mudar', cancelar: 'Continuar aqui', perigo: true }))) return;
     setData(d);
   };
-  const trocarAba = async (i: number) => {
-    if (sujo && i !== 0 && !(await conf.pedir({ titulo: 'Marcações não salvas', texto: 'Há marcações não salvas na chamada. Sair da aba mesmo assim?', confirmar: 'Sair sem salvar', cancelar: 'Ficar', perigo: true }))) return;
-    setAba(i);
-  };
+  // chamada ou notas digitadas e não salvas: pergunta antes de trocar de aba, de bimestre ou sair da tela
+  const pendente = aba === 0 && sujo ? 'Há marcações não salvas nesta chamada.' : aba === 1 && sujoNotas ? 'Há notas digitadas e não salvas.' : '';
+  const podeSair = async () => !pendente || conf.pedir({ titulo: 'Alterações não salvas', texto: `${pendente} Sair mesmo assim?`, confirmar: 'Sair sem salvar', cancelar: 'Ficar', perigo: true });
+  const trocarAba = async (i: number) => { if (i !== aba && (await podeSair())) setAba(i); };
+  const trocarBim = async (b: number) => { if (await podeSair()) setBim(b); };
+  const sair = async (para: string) => { if (await podeSair()) nav(para); };
+  const sairRef = useRef(sair); sairRef.current = sair;
+  useEffect(() => {
+    if (!pendente) return undefined;
+    // links do sistema (menu, migalhas)
+    const clique = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      e.preventDefault(); e.stopPropagation(); void sairRef.current(url.pathname + url.search);
+    };
+    document.addEventListener('click', clique, true);
+    return () => document.removeEventListener('click', clique, true);
+  }, [pendente]);
   // aviso (não bloqueia): sábado/domingo ou dia fora dos "dias das aulas" da matriz
   const avisoData = (() => {
     if (!info || !data) return '';
@@ -136,7 +156,9 @@ export default function DiarioTurma() {
     try { await api.del(`${base}/dia?data=${data}`); flash.ok(`Chamada de ${dm(data)} excluída.`); await carregarDia(data); } catch (e) { flash.erro(e); }
   }
   const alternar = (id: number, falta: boolean) => { setFaltas((s) => { const n = new Set(s); if (falta) n.add(id); else n.delete(id); return n; }); setSujo(true); };
-  const podeLancar = !!info?.podeLancar;
+  const subs = info && !info.podeLancar ? info.substituto || [] : [];
+  const sub = subs.find((x) => x.data === data);
+  const podeLancar = !!info?.podeLancar || !!sub;
 
   async function salvarChamada() {
     setSalvando(true);
@@ -166,7 +188,7 @@ export default function DiarioTurma() {
   const corte = resumo?.media ?? 6;
   const notasInvalidas = Object.values(notas).reduce((t, n) => t + avs.filter((a) => notaInvalida(n[a.id] ?? '', a, disp)).length, 0);
   const linhaAlterada = (id: number) => avs.some((a) => (notas[id]?.[a.id] ?? '') !== (notasOrig[id]?.[a.id] ?? ''));
-  const tabs = useMemo(() => ['Chamada', 'Provas', 'Resumo'], []);
+  const tabs = useMemo(() => (subs.length ? ['Chamada'] : ['Chamada', 'Provas', 'Resumo']), [subs.length]);
 
   return (
     <>
@@ -180,14 +202,15 @@ export default function DiarioTurma() {
       {flash.msg && <Alert kind={flash.msg.kind} onClose={flash.clear}>{flash.msg.text}</Alert>}
       {conf.dialog}
       {info && alunos.length === 0 && <Alert kind="info">Esta turma ainda não tem alunos. Em Estrutura da escola › Turmas e ano letivo use “Enturmar alunos”.</Alert>}
-      {info && !podeLancar && <Alert kind="info">Somente consulta: você não lança nesta disciplina.</Alert>}
+      {info && !podeLancar && <Alert kind="info">Somente consulta: você não lança nesta turma.</Alert>}
+      {sub && <Alert kind="info">Você substitui {sub.titular || 'o professor'} em {dm(sub.data)}. Só a chamada desse dia fica aberta, até {dm(sub.acesso_ate)}.</Alert>}
       {cal?.semCalendario && <Alert kind="info">{cal.aviso || 'Turma sem calendário.'}</Alert>}
 
       <div className="dia-barra">
         <Tabs tabs={tabs} active={aba} onChange={(i) => void trocarAba(i)} />
         {aba === 0 ? <span className="dia-bim" title="Pelas fases do calendário escolar">Bimestre <b style={{ marginLeft: 6 }}>{bim}º</b></span> : (
           <label className="dia-bim">Bimestre
-            <select className="input" value={bim} onChange={(e) => setBim(Number(e.target.value))}>{[1, 2, 3, 4].map((b) => <option key={b} value={b}>{b}º</option>)}</select>
+            <select className="input" value={bim} onChange={(e) => void trocarBim(Number(e.target.value))}>{[1, 2, 3, 4].map((b) => <option key={b} value={b}>{b}º</option>)}</select>
           </label>
         )}
       </div>
@@ -196,15 +219,17 @@ export default function DiarioTurma() {
       {aba === 0 && info && !naoComecou && (
         <div className="card">
           <div className="dia-data">
+            {subs.length ? subs.map((x) => <button key={x.data} type="button" className={`btn${x.data === data ? ' btn-primary' : ''}`} aria-pressed={x.data === data} onClick={() => { if (x.data !== data) void trocarData(x.data); }}>{dm(x.data)}</button>) : <>
             <button className="btn" aria-label="Dia anterior" onClick={() => void trocarData(passo(-1))}>‹</button>
             <input className="input" type="date" aria-label="Data da aula" min={minD} max={maxD} value={data} onChange={(e) => void trocarData(e.target.value)} />
             <button className="btn" aria-label="Próximo dia" disabled={data >= maxD} onClick={() => void trocarData(passo(1))}>›</button>
             {data !== maxD && <button className="btn btn-sm" onClick={() => void trocarData(maxD)}>{maxD === hoje() ? 'Hoje' : 'Último dia'}</button>}
+            </>}
             <label className="dia-aulas">Aulas no dia
               <select className="input" disabled={!podeLancar} value={aulas} onChange={(e) => { setAulas(Number(e.target.value)); setSujo(true); }}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n}>{n}</option>)}</select>
             </label>
           </div>
-          {cal && !cal.semCalendario && <FaixaDias data={data} minD={minD} maxD={maxD} naoLetivos={naoLetivos} bloquear={cal.bloquearNaoLetivo} diasGrade={cal.diasGrade || null} onEscolher={(d) => void trocarData(d)} />}
+          {!subs.length && cal && !cal.semCalendario && <FaixaDias data={data} minD={minD} maxD={maxD} naoLetivos={naoLetivos} bloquear={cal.bloquearNaoLetivo} diasGrade={cal.diasGrade || null} onEscolher={(d) => void trocarData(d)} />}
           {diaCal?.bloqueio && <Alert>{diaCal.bloqueio}</Alert>}
           {avisoData && <Alert kind="info">{avisoData}</Alert>}
           <p className="muted" style={{ margin: '4px 0 10px' }}>{existe ? 'Chamada já lançada neste dia; você pode corrigir.' : 'Todos começam presentes: toque em F só para quem faltou.'}</p>
@@ -280,7 +305,7 @@ export default function DiarioTurma() {
       )}
 
       <div className="footer-bar">
-        <button className="btn" onClick={() => nav('/academico/diario')}>Voltar</button>
+        <button className="btn" onClick={() => void sair('/academico/diario')}>Voltar</button>
         <div className="spacer" />
         {aba === 0 && podeLancar && !naoComecou && <button className="btn btn-primary" disabled={salvando || alunos.length === 0 || !!diaCal?.bloqueio} onClick={() => void salvarChamada()}>{salvando ? 'Salvando…' : sujo ? 'Salvar chamada' : existe ? 'Salvar chamada' : 'Confirmar chamada'}</button>}
         {aba === 1 && podeLancar && <button className="btn btn-primary" disabled={salvando || !sujoNotas || notasInvalidas > 0} onClick={() => void salvarNotas()}>{salvando ? 'Salvando…' : 'Salvar provas'}</button>}

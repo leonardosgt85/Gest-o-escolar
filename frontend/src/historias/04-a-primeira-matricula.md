@@ -47,6 +47,8 @@ O caminho é **Secretaria › Alunos**. O aluno já precisa estar cadastrado, co
 12. Faça a conferência final e efetive
    Clique em **Efetivar matrícula 2027**. A janela mostra os cinco passos com todos os dados. Use **Abrir todos** para ler tudo e só então clique em **Confirmar efetivação**.
    ![Conferência final, com Abrir todos e Confirmar efetivação marcados](/historias/cap4/8-efetivar.jpg)
+   A tela mostra a turma em que o aluno entrou.
+   ![Matrícula efetivada, com a turma do aluno e o botão Ver linha do tempo](/historias/cap4/8b-efetivada.jpg)
 13. Confira a linha do tempo
    Clique em **Ver linha do tempo**. Ali ficam cada passo, com data e hora, e os documentos assinados para baixar. O aluno já entra na turma automaticamente.
    ![Linha do tempo da matrícula, com os documentos assinados](/historias/cap4/9-linha-do-tempo.jpg)
@@ -55,11 +57,32 @@ O caminho é **Secretaria › Alunos**. O aluno já precisa estar cadastrado, co
 
 ## Pré-cadastro pelo link: a família faz, você confere
 
-- **Envie:** em **Alunos**, clique em **Pré-cadastro pelo link** e em **Novo link**. Informe o nome e o e-mail do responsável e envie, ou copie o link para o WhatsApp.
-- **Acompanhe:** a família preenche os dados, manda os documentos, responde a ficha médica e já segue para assinar e pagar, sem parar. Na lista, você vê em que passo ela está.
-- **Verifique tudo no fim:** quando a parcela for paga, clique em **Efetivar matrícula**. A conferência final mostra o cadastro que a família digitou. Compare com a certidão e com o documento do responsável antes de confirmar.
+1. Abra o pré-cadastro
+   Em **Alunos**, clique em **Pré-cadastro pelo link** e depois em **Novo link**.
+   ![Lista de alunos, com o botão Pré-cadastro pelo link marcado](/historias/cap4/10-pre-cadastro.jpg)
+2. Envie o link
+   Informe o nome e o e-mail do responsável. Se houver desconto, escolha o cupom. Clique em **Enviar por e-mail**, ou em **Criar e copiar link** para mandar pelo WhatsApp.
+   ![Janela do link, com o cupom e o botão Enviar por e-mail marcados](/historias/cap4/11-pre-link.jpg)
+3. A família preenche
+   Ela digita os dados, manda os documentos, responde a ficha médica e já segue para assinar e pagar. Pode parar e continuar depois pelo mesmo link.
+   ![Página da família, com os dados do aluno e do responsável](/historias/cap4/12-pre-familia.jpg)
+4. Acompanhe
+   Na lista de **Pré-cadastros**, a coluna **Situação** mostra em que ponto a família está.
+   ![Lista de pré-cadastros, com a situação Preenchendo marcada](/historias/cap4/14-pre-lista.jpg)
+5. Verifique tudo no fim
+   Quando a parcela for paga, clique em **Efetivar matrícula**. A conferência final mostra o cadastro que a família digitou. Compare com a certidão e com o documento do responsável antes de confirmar.
 
-**Tem desconto?** Escolha o cupom na hora de criar o link, ou passe o código para a família digitar no cadastro. O valor com desconto já sai no contrato. Os cupons são criados em **Estrutura da escola › Cupons de desconto**.
+## A família tem um cupom de desconto
+
+O cupom pode ir junto com o link, ou a família digita o código no passo da série. O valor com desconto aparece na hora e já sai no contrato.
+
+![Valor da parcela com o cupom aplicado, na página da família](/historias/cap4/13-pre-cupom.jpg)
+
+Os cupons ficam em **Estrutura da escola › Cupons de desconto**. Ali você vê até quando cada um vale e quantas vezes já foi usado.
+
+![Lista de cupons, com o botão Novo cupom marcado](/historias/cap4/15-cupons.jpg)
+
+## O pré-cadastro ficou "para conferir"
 
 Às vezes aparece **para conferir** ao lado do botão. É quando o sistema não pode decidir sozinho: o aluno parece já existir, ou o responsável já está cadastrado com outro e-mail. Abra, confira e clique em **Validar e iniciar matrícula**, ou use **Devolver para ajuste**.
 

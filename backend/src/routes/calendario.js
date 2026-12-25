@@ -3,6 +3,7 @@
 import express, { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { HttpError, wrap } from '../util.js';
+import { choques } from '../services/professoresService.js';
 import * as svc from '../services/calendarioService.js';
 import * as imp from '../services/calendarioImportacaoService.js';
 
@@ -38,8 +39,8 @@ router.put('/horarios/:id/tempos', gravarCal, wrap(async (req, res) => res.json(
 /* grade da turma, aulas previstas e ajustes */
 router.get('/turmas/:id/grade', lerGrade, wrap(async (req, res) => res.json(await svc.grade(id(req)))));
 router.put('/turmas/:id/grade', gravarGrade, wrap(async (req, res) => {
-  if (req.body?.copiar_de) return res.json(await svc.copiarGrade(id(req), Number(req.body.copiar_de), req.body.vigente_desde));
-  res.json(await svc.salvarGrade(id(req), req.body));
+  const g = req.body?.copiar_de ? await svc.copiarGrade(id(req), Number(req.body.copiar_de), req.body.vigente_desde) : await svc.salvarGrade(id(req), req.body);
+  res.json({ ...g, choques: await choques(g.turma.ano, { turmaId: g.turma.id }) }); // só avisa: quem monta a grade decide
 }));
 router.delete('/turmas/:id/grade/:vigente', gravarGrade, wrap(async (req, res) => { await svc.excluirVersaoGrade(id(req), req.params.vigente); res.json({ ok: true }); }));
 router.get('/turmas/:id/aulas-previstas', lerGrade, wrap(async (req, res) => res.json(await svc.aulasPrevistas(id(req), { disciplinaId: req.query.disciplina || null, mes: req.query.mes || null }))));

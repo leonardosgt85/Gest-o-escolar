@@ -127,6 +127,8 @@ export async function gerar(id, usuarioId, { semGarantia = false } = {}) {
     let plano = await planoVivo(id);
     if (plano?.status === 'ativo') throw new HttpError(409, 'As cobranças desta matrícula já foram geradas.');
     if (plano && plano.ambiente !== kedu.ambiente()) throw new HttpError(409, 'Há uma geração incompleta em outro ambiente da Kedu.');
+    const teto = plano ? null : await kedu.tetoDaParcela({ agora: true }); // na hora de cobrar, vale o limite de agora
+    if (teto && termos.valor > teto) throw new HttpError(409, kedu.passaDoTeto(brl(teto)));
     const garantido = plano ? plano.garantido : kedu.comGarantia() && !(semGarantia && !termos.cabe);
     if (garantido && !plano && !termos.cabe) throw new HttpError(409, termos.motivo || naKedu.NAO_CABE);
     const criarPlano = async () => { [plano] = await db('cobranca_planos').insert({ matricula_id: id, ambiente: kedu.ambiente(), garantido, identificador: `CSM-${m.ano}-${id}-${crypto.randomBytes(4).toString('hex')}`, criado_por: usuarioId }).returning('*'); };

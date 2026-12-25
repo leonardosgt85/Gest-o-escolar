@@ -109,6 +109,15 @@ export async function cartaoLiberado() {
   return Promise.race([consulta, new Promise((ok) => { setTimeout(() => ok(cartaoVisto?.sim ?? false), 3000).unref(); })]);
 }
 
+const VALE_TETO_MS = 5 * 60_000; let tetoVisto = null; // curto: a Kedu pode aumentar o limite a qualquer momento
+/** Valor máximo de um boleto da escola na Kedu. Nulo: sem limite ou a Kedu não informou. Se ela não responder logo, vale o último resultado. */
+export async function tetoDaParcela({ agora = false } = {}) {
+  if (!agora && tetoVisto && Date.now() - tetoVisto.em < VALE_TETO_MS) return tetoVisto.valor;
+  const consulta = executar('query($e: Int!) { companies(take: 1, where: { id: { eq: $e } }) { items { id maxBillingAmount } } }', { e: config.kedu.empresaId })
+    .then((d) => { tetoVisto = { em: Date.now(), valor: Number(d.companies?.items?.[0]?.maxBillingAmount) || null }; return tetoVisto.valor; }).catch(() => tetoVisto?.valor ?? null);
+  return Promise.race([consulta, new Promise((ok) => { setTimeout(() => ok(tetoVisto?.valor ?? null), 3000).unref(); })]);
+}
+
 /* ---------- avisos (webhook v2) ---------- */
 const EVENTOS = ['BILLING_STATUS_CHANGED', 'BILLING_PAYMENT', 'BILLING_MANUAL_PAYMENT', 'BILLING_UNDO_MANUAL_PAYMENT', 'BILLING_REFUND', 'BILLING_CANCEL', 'BILLING_REISSUE', 'BILLING_UPDATE', 'BILLING_UNDER_NEGOTIATION', 'BILLING_NEGOTIATION_COMPLETED', 'BILLING_UNDO_AGREEMENT', 'PAYMENT_LINK_PAID'];
 export const avisosCadastrados = async () => ((await executar('query { webHooksV2(take: 50) { items { url active deleted eventTypes } } }')).webHooksV2?.items || []).filter((x) => !x.deleted).map((x) => ({ url: x.url, ativo: x.active, eventos: x.eventTypes }));

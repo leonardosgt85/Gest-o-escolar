@@ -46,7 +46,7 @@ Conheça estas telas, porque é sobre elas que a família vai perguntar ao telef
    No passo **Documentos**, clique em **Ver** em cada arquivo. Foto cortada ou tremida? Peça outra: a família usa o mesmo link e toca em **Trocar**. Os marcados com o ano, como **De 2026**, vieram da matrícula anterior: veja se ainda valem, principalmente o comprovante de residência e a carteira de vacinação. Se a família mandou um **histórico** novo, confira como no capítulo 4.
 3. Efetive
    Quando o pagamento cair, a primeira parcela fica verde sozinha. Clique em **Efetivar matrícula 2027**, leia a conferência final e confirme.
-   ![Passo Efetivação, com o histórico para reconferir e a parcela aguardando pagamento](/historias/cap5/9-efetivar.jpg)
+   ![Passo Efetivação, com os botões Reconferir e Efetivar matrícula 2027 marcados](/historias/cap5/9-efetivar.jpg)
 
 > Rematrícula feita, e a mãe nem precisou sair do trabalho. No capítulo 6, veja como a Tayane acompanha todas de uma vez.
 
@@ -57,6 +57,8 @@ Peça para olhar o spam e o lixo eletrônico. Se não estiver lá, abra a matrí
 ## A família pagou o boleto e a página não mudou
 
 O banco pode levar até 2 dias úteis. Enquanto isso, a mãe pode adiantar: no mesmo link, em **Boleto**, há a pergunta **Já pagou o boleto?**. Ela informa a data, escolhe a foto ou o PDF e toca em **Enviar comprovante**. A matrícula já pode ser conferida e efetivada, e a Kedu confirma depois. Passados os 2 dias úteis sem confirmação, a escola verifica pessoalmente, como no capítulo 6.
+
+![Página da família no boleto, com a pergunta Já pagou o boleto](/historias/cap5/7b-comprovante.jpg)
 
 Oriente a família a **não pagar de novo**.
 

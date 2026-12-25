@@ -7,6 +7,7 @@ import Icon from '../../components/Icon';
 import { Alert, Crumbs, Modal, useFlash, useLimpaErro } from '../../components/ui';
 import {
   CANAIS, NOMES_DOC, ORIGENS, SERIES, STATUS_ASSINATURA, TURNOS, baixar, brl, enviarArquivo, enviarPdf, quando, valorFinal, type Estado,
+  useLimiteParcela,
 } from '../../lib/matriculas';
 import Cobrancas from '../../components/Cobrancas';
 import DebitosResponsavel from '../../components/DebitosResponsavel';
@@ -33,6 +34,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
   const { can } = useAuth();
   const podeGravar = can('academico.alunos', 2);
   const flash = useFlash();
+  const limite = useLimiteParcela();
   const [ocupado, setOcupado] = useState(false);
   const [f, setF] = useState({ serie: m.serie || '', desconto: String(m.desconto_percentual ?? 0), motivo: m.desconto_motivo || '' });
   const [envio, setEnvio] = useState<{ destino: string; erro: string; ok: string } | null>(null);
@@ -206,6 +208,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
             <input id="c-motivo" className="f-input" placeholder="Ex.: irmãos, bolsa, convênio" maxLength={160} value={f.motivo} disabled={travado || !podeGravar} onChange={(ev) => setF({ ...f, motivo: ev.target.value })} onBlur={() => void flush().catch(flash.erro)} />
           </div>
         </div>
+        {limite && Number(m.valor_parcela) > limite && !efetivada && <div className="banner-warn" style={{ marginTop: 10 }}><Icon name="info" size={16} /><span>A parcela passa do limite que a Kedu aceita por boleto nesta escola ({brl(limite)}). Antes de enviar o contrato para assinar, peça à direção para falar com a Kedu: do jeito que está, as cobranças serão recusadas.</span></div>}
         <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 12 }}>
           {vf != null && m.parcelas ? <>Parcela com desconto: <b>{brl(vf)}</b> · anuidade: <b>{brl(Math.round(vf * m.parcelas * 100) / 100)}</b>. </> : null}
           O valor vem da turma (<Link to="/gerencial/cadastros/turmas">Turmas</Link>) e fica gravado nesta matrícula e no contrato; mudar o valor da turma depois não altera quem já contratou.

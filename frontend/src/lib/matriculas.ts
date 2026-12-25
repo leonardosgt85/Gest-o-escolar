@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api';
 import { fmtDataHora } from './utils';
 
 export type Kind = 'ok' | 'warn' | 'info' | 'mute' | 'danger';
@@ -104,3 +106,10 @@ export interface Estado {
 
 export const valorFinal = (m: { valor_parcela: number | null; desconto_percentual: number }) =>
   m.valor_parcela == null ? null : Math.round(Number(m.valor_parcela) * (1 - Number(m.desconto_percentual || 0) / 100) * 100) / 100;
+
+/** Maior parcela que a Kedu aceita da escola. Nulo: sem limite ou ainda não se sabe. */
+export function useLimiteParcela(): number | null {
+  const [limite, setLimite] = useState<number | null>(null);
+  useEffect(() => { api.get<{ limite: number | null }>('/matriculas/limite-parcela').then((r) => setLimite(r.limite)).catch(() => undefined); }, []);
+  return limite;
+}

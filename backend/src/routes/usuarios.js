@@ -1,3 +1,4 @@
+import { largarDisciplinas } from '../services/professoresService.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { db } from '../db.js';
@@ -62,15 +63,16 @@ function validar(dados, { criando, body }) {
 }
 
 // Disciplinas do professor (várias por professor; a mesma disciplina pode ter vários professores).
-async function salvarDisciplinas(usuarioId, body, professor) {
+async function salvarDisciplinas(usuarioId, body, professor, trx = db) {
   if (!Array.isArray(body.disciplinas_ids) && professor !== false) return;
   const ids = professor === false ? [] : [...new Set(body.disciplinas_ids.map(Number).filter(Number.isInteger))];
   if (ids.length) {
-    const ok = await db('disciplinas').whereIn('id', ids).pluck('id');
+    const ok = await trx('disciplinas').whereIn('id', ids).pluck('id');
     if (ok.length !== ids.length) throw new HttpError(400, 'Disciplina inválida na lista.');
   }
-  await db('usuario_disciplinas').where({ usuario_id: usuarioId }).del();
-  if (ids.length) await db('usuario_disciplinas').insert(ids.map((d) => ({ usuario_id: usuarioId, disciplina_id: d })));
+  await largarDisciplinas(trx, usuarioId, ids);
+  await trx('usuario_disciplinas').where({ usuario_id: usuarioId }).del();
+  if (ids.length) await trx('usuario_disciplinas').insert(ids.map((d) => ({ usuario_id: usuarioId, disciplina_id: d })));
 }
 
 function extras(body) {
@@ -160,8 +162,10 @@ router.put(
       if (String(req.body.senha).length < 6) throw new HttpError(400, 'A senha deve ter ao menos 6 caracteres.');
       upd.senha_hash = await bcrypt.hash(String(req.body.senha), 10);
     }
-    await db('usuarios').where({ id: atual.id }).update(upd);
-    await salvarDisciplinas(atual.id, req.body, 'professor' in dados && !dados.professor ? false : undefined);
+    await db.transaction(async (trx) => {
+      await trx('usuarios').where({ id: atual.id }).update(upd);
+      await salvarDisciplinas(atual.id, req.body, 'professor' in dados && !dados.professor ? false : undefined, trx);
+    });
     // inativar derruba as sessões abertas
     if (dados.situacao === 'Inativo') await db('sessoes').where({ usuario_id: atual.id }).del();
     // senha trocada: encerra as sessões abertas do usuário (menos a de quem está gravando)

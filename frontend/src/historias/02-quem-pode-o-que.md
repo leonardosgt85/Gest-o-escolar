@@ -35,7 +35,7 @@ O perfil é um conjunto de permissões. Em vez de configurar pessoa por pessoa, 
 
 **É só uma pessoa que precisa de algo a mais?** Não mude o perfil. Abra o cadastro dela em **Usuários** e use a aba **Permissões extras**.
 
-> O professor não precisa de permissão para o Diário de Classe. Basta marcar "É professor?" no cadastro dele e escolher as disciplinas.
+> O professor não precisa de permissão para o Diário de Classe. Basta marcar "É professor?" no cadastro dele e colocá-lo nas turmas, como no capítulo 3. Ele só vê as turmas dele. O capítulo 7 é para ele.
 
 ## Módulos
 

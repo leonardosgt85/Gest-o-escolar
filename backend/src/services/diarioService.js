@@ -2,24 +2,25 @@
 import { db } from '../db.js';
 import { HttpError, likeSeguro, semAcento, semAcentoSql } from '../util.js';
 import * as calendario from './calendarioService.js';
+import * as professores from './professoresService.js';
 import * as notasSvc from './notasService.js';
 
 const hojeIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Cuiaba' });
 
-// Escopo do usuário: professor lança só nas suas disciplinas; Manutenção (coordenação/secretaria) lança em tudo; Consulta só vê.
+// Escopo do usuário: professor lança só nas turmas e disciplinas dele; o substituto, só a chamada do dia; Manutenção (coordenação/secretaria) lança em tudo; Consulta só vê.
 function escopo(ctx) {
   const admin = ctx.usuario.nivel === 'Administrador';
   const nivel = ctx.permissoes['academico.diario'] ?? 0;
-  // consulta: vê todas as turmas só quem recebeu essa permissão (nivelDiario); o professor sem ela vê apenas as disciplinas dele
+  // consulta: vê todas as turmas só quem recebeu essa permissão (nivelDiario); o professor sem ela vê apenas as turmas dele
   const consulta = admin || (ctx.nivelDiario ?? 0) >= 1;
   return { admin, prof: !!ctx.usuario.professor, tudo: admin || nivel >= 2, consulta, ver: consulta || !!ctx.usuario.professor, uid: ctx.usuario.id };
 }
 
 export async function minhasTurmas(ctx, ano) {
   const e = escopo(ctx);
-  if (!e.ver) throw new HttpError(403, 'Você não tem acesso ao diário.');
+  if (!e.ver) { if ((ctx.permissoes['academico.diario'] ?? 0) >= 1) return []; throw new HttpError(403, 'Você não tem acesso ao diário.'); } // só substituto: as turmas dele vêm à parte
   const q = db('turmas as t')
-    .join('matriz_curricular as m', (j) => j.on('m.ano', 't.ano').andOn('m.serie', 't.serie'))
+    .join(professores.disciplinasDasTurmas().as('m'), 'm.turma_id', 't.id')
     .join('disciplinas as d', 'd.id', 'm.disciplina_id')
     .where({ 't.ano': ano, 't.ativo': true, 'd.ativo': true })
     .select('t.id as turma_id', 't.serie', 't.nome', 't.turno', 'd.id as disciplina_id', 'd.nome as disciplina',
@@ -27,7 +28,7 @@ export async function minhasTurmas(ctx, ano) {
       db.raw('(select max(a.data) from diario_aulas a where a.turma_id = t.id and a.disciplina_id = d.id) as ultima_aula'))
     .orderBy(['t.serie', 't.nome', 't.turno', 'd.nome']);
   if (!e.tudo && e.prof) {
-    q.whereExists(db('usuario_disciplinas as ud').whereRaw('ud.disciplina_id = d.id').where('ud.usuario_id', e.uid));
+    q.whereExists(db('turma_professores as tp').whereRaw('tp.turma_id = t.id and tp.disciplina_id = d.id').where('tp.usuario_id', e.uid));
   }
   return q;
 }
@@ -44,18 +45,21 @@ export async function buscarAlunos(ctx, ano, termo) {
     .select('a.id', 'a.nome_completo', 'a.matricula', 'm.turma_id', 't.serie', 't.nome as turma', 't.turno').orderBy('a.nome_completo').limit(8);
 }
 
-async function contexto(ctx, turmaId, disciplinaId, { lancar = false } = {}) {
+/** `dia`: a data da chamada; é só nela que o substituto entra. `tela`: abrir o diário, que o substituto também precisa. */
+async function contexto(ctx, turmaId, disciplinaId, { lancar = false, dia: diaPedido = null, tela = false } = {}) {
   const e = escopo(ctx);
   const turma = await db('turmas').where({ id: turmaId }).first();
   const disc = await db('disciplinas').where({ id: disciplinaId }).first();
   if (!turma || !disc) throw new HttpError(404, 'Turma ou disciplina não encontrada.');
-  const matriz = await db('matriz_curricular').where({ ano: turma.ano, serie: turma.serie, disciplina_id: disc.id }).first();
-  if (!matriz) throw new HttpError(404, 'Esta disciplina não está na matriz da série desta turma.');
-  const dono = e.prof && !!(await db('usuario_disciplinas').where({ usuario_id: e.uid, disciplina_id: disc.id }).first());
-  const pode = e.tudo || dono;
-  if (!pode && !(e.consulta && !lancar)) throw new HttpError(403, lancar ? 'Você só pode lançar nas suas disciplinas.' : 'Você não tem acesso a esta disciplina.');
-  if (lancar && !pode) throw new HttpError(403, 'Você só pode lançar nas suas disciplinas.');
-  return { turma, disc, matriz, podeLancar: pode, uid: e.uid };
+  const matriz = await db('matriz_curricular').where({ ano: turma.ano, disciplina_id: disc.id }).whereRaw('lower(serie) = lower(?)', [turma.serie]).first();
+  if (!matriz && !(await db('turma_componentes').where({ turma_id: turma.id, disciplina_id: disc.id }).first())) throw new HttpError(404, 'Esta disciplina não está na matriz desta turma.');
+  const vinculo = e.prof ? await db('turma_professores').where({ usuario_id: e.uid, turma_id: turma.id, disciplina_id: disc.id }).first() : null;
+  const pode = e.tudo || (!!vinculo && !vinculo.ate);
+  const subs = pode ? [] : await professores.diasDeSubstituto(e.uid, turma.id, disc.id);
+  const noDia = !!diaPedido && subs.some((s) => s.data === diaPedido);
+  if (lancar && !pode && !noDia) throw new HttpError(403, subs.length ? 'Como substituto, você só lança a chamada do dia da substituição.' : 'Você só pode lançar nas suas turmas.');
+  if (!lancar && !pode && !vinculo && !e.consulta && !noDia && !(tela && subs.length)) throw new HttpError(403, 'Você não tem acesso a este diário.');
+  return { turma, disc, matriz: matriz || {}, podeLancar: pode, substituto: subs, uid: e.uid };
 }
 
 const alunosDaTurma = (turma) => db('matriculas as m').join('alunos as a', 'a.id', 'm.aluno_id')
@@ -94,12 +98,12 @@ async function infoCalendario(turma, disciplinaId) {
 }
 
 export async function abrir(ctx, turmaId, disciplinaId) {
-  const c = await contexto(ctx, turmaId, disciplinaId);
-  return { turma: turmaPublica(c.turma), disciplina: c.disc, podeLancar: c.podeLancar, diasAula: (c.matriz.dias_semana || []).map(Number), alunos: await alunosDaTurma(c.turma), calendario: await infoCalendario(c.turma, c.disc.id) };
+  const c = await contexto(ctx, turmaId, disciplinaId, { tela: true });
+  return { turma: turmaPublica(c.turma), disciplina: c.disc, podeLancar: c.podeLancar, substituto: c.substituto, diasAula: (c.matriz.dias_semana || []).map(Number), alunos: await alunosDaTurma(c.turma), calendario: await infoCalendario(c.turma, c.disc.id) };
 }
 
 export async function dia(ctx, turmaId, disciplinaId, dataIso) {
-  const c = await contexto(ctx, turmaId, disciplinaId);
+  const c = await contexto(ctx, turmaId, disciplinaId, { dia: dataIso });
   const registro = await db('diario_aulas').where({ turma_id: c.turma.id, disciplina_id: c.disc.id, data: data(dataIso, c.turma.ano) }).first();
   const faltas = registro ? (await db('diario_frequencia').where({ aula_id: registro.id, status: 'F' }).pluck('aluno_id')) : [];
   // regra 4 e 9: bimestre automático e situação do dia no calendário
@@ -108,7 +112,7 @@ export async function dia(ctx, turmaId, disciplinaId, dataIso) {
 }
 
 export async function salvarDia(ctx, turmaId, disciplinaId, b) {
-  const c = await contexto(ctx, turmaId, disciplinaId, { lancar: true });
+  const c = await contexto(ctx, turmaId, disciplinaId, { lancar: true, dia: b.data });
   const d = data(b.data, c.turma.ano);
   // regra 9: dia não letivo bloqueia (ou só avisa, pela configuração); o bimestre vem do calendário (regra 4)
   const av = await calendario.avaliarLancamento(c.turma, c.disc.id, d);
@@ -131,10 +135,11 @@ export async function salvarDia(ctx, turmaId, disciplinaId, b) {
 
 /** Exclui a chamada de um dia (lançada por engano): apaga o registro da aula e as presenças/faltas dele. */
 export async function excluirDia(ctx, turmaId, disciplinaId, dataIso) {
-  const c = await contexto(ctx, turmaId, disciplinaId, { lancar: true });
+  const c = await contexto(ctx, turmaId, disciplinaId, { lancar: true, dia: dataIso });
   const d = data(dataIso, c.turma.ano);
   const reg = await db('diario_aulas').where({ turma_id: c.turma.id, disciplina_id: c.disc.id, data: d }).first();
   if (!reg) throw new HttpError(404, 'Não há chamada lançada neste dia.');
+  if (!c.podeLancar && reg.registrado_por !== c.uid) throw new HttpError(403, 'O substituto só exclui a chamada que ele mesmo lançou.');
   await db.transaction(async (trx) => {
     await trx('diario_frequencia').where({ aula_id: reg.id }).del();
     await trx('diario_aulas').where({ id: reg.id }).del();
@@ -217,10 +222,11 @@ export async function dadosMensais(ctx, turmaId, disciplinaId, ano, mes) {
     const n = nt.porAluno.get(al.id) || {};
     return { nome: al.nome_completo, marcas, faltas, notas: n.valores || {}, media: n.media ?? null };
   });
-  const professores = await db('usuarios as u').join('usuario_disciplinas as ud', 'ud.usuario_id', 'u.id')
-    .where({ 'ud.disciplina_id': c.disc.id, 'u.professor': true, 'u.situacao': 'Ativo' }).orderBy('u.nome_completo').pluck('u.nome_completo');
+  const titular = await db('turma_professores as v').join('usuarios as u', 'u.id', 'v.usuario_id').where({ 'v.turma_id': c.turma.id, 'v.disciplina_id': c.disc.id }).whereNull('v.ate').pluck('u.nome_completo');
+  const subs = await db('diario_substituicoes as s').join('usuarios as u', 'u.id', 's.substituto_id').where({ 's.turma_id': c.turma.id, 's.disciplina_id': c.disc.id }).whereBetween('s.data', [ini, fim]).orderBy('s.data').select('s.data', 'u.nome_completo');
+  const nomes = [...titular, ...subs.map((s) => `${s.nome_completo} (substituto em ${iso(s.data).slice(8, 10)}/${iso(s.data).slice(5, 7)})`)];
   return {
-    turma: turmaPublica(c.turma), disciplina: c.disc, ano: a, mes: m, diasNoMes: dias, bimestre, professores,
+    turma: turmaPublica(c.turma), disciplina: c.disc, ano: a, mes: m, diasNoMes: dias, bimestre, professores: nomes,
     avaliacoes: notasSvc.avaliacoesPublicas(nt.avaliacoes), media: Number(nt.formula.media), formulaMedia: [nt.esquema.formula, notasSvc.REGRA_SIMULADO[nt.esquema.regra_simulado]].filter(Boolean).join('; '),
     aulas: aulas.map((x) => ({ dia: x.dia, data: iso(x.data), aulas: x.aulas, conteudo: x.conteudo })),
     linhas,

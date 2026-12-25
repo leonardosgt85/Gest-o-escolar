@@ -1,6 +1,7 @@
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { buscarSessao, encerrarSessao } from '../services/sessionService.js';
+import { temSubstituicao } from '../services/professoresService.js';
 import { calcularPermissoes, dentroDoHorario, dataLimiteVencida } from '../services/accessService.js';
 
 export async function carregarContexto(usuarioId) {
@@ -13,8 +14,10 @@ export async function carregarContexto(usuarioId) {
   const modulosAtivos = new Set(modulos.map((m) => m.chave));
   const permissoes = calcularPermissoes({ usuario, grupoPerms, extras: usuario.permissoes_extras, modulosAtivos });
   const nivelDiario = permissoes['academico.diario'] ?? 0; // permissão recebida do perfil/extras, antes do acesso automático do professor
-  // professor entra no Diário de Classe sem depender do grupo (lança só nas disciplinas dele)
+  // professor entra no Diário de Classe sem depender do grupo (lança só nas turmas dele)
   if (usuario.professor && modulosAtivos.has('academico')) permissoes['academico.diario'] = Math.max(permissoes['academico.diario'] ?? 0, 1);
+  // substituto: enquanto a substituição está aberta, entra no diário; fechou o prazo, o acesso some sozinho
+  else if (!nivelDiario && modulosAtivos.has('academico') && (await temSubstituicao(usuario.id))) permissoes['academico.diario'] = 1;
   return { usuario, grupo, permissoes, modulosAtivos, nivelDiario };
 }
 

@@ -9,6 +9,9 @@ let entrando = null; // login em andamento, compartilhado por quem chegar junto
 // `temporario`: vale tentar de novo (queda, lentidão). Sem isso, a Kedu respondeu e recusou.
 const falha = (status, msg, temporario) => Object.assign(new HttpError(status, msg), { temporario });
 
+/** O limite é da escola, por boleto. O contrato assinado não muda: basta a Kedu aumentar o limite. */
+export const passaDoTeto = (limite) => `O valor da parcela passa do limite por boleto da escola na Kedu, que é de ${limite}. Peça à Kedu para aumentar o limite e gere de novo. O contrato assinado continua valendo.`;
+
 /** Com arquivo, o pedido vai no padrão GraphQL multipart: o arquivo fora do JSON. */
 function corpo(query, variables, arquivo) {
   if (!arquivo) return { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) };
@@ -21,7 +24,7 @@ function corpo(query, variables, arquivo) {
 
 /* ---------- campos que nem todo ambiente da Kedu tem ---------- */
 // A documentação sai antes do servidor. Sem um destes, a consulta segue sem ele; qualquer outro campo ausente é erro.
-const OPCIONAIS = new Set(['isGuaranteed', 'punctualDiscounts', 'boletos', 'paymentPlanScheduled', 'contractInstallmentMaturityOptions', 'contractInstallmentQuantityOptions']);
+const OPCIONAIS = new Set(['isGuaranteed', 'punctualDiscounts', 'boletos', 'paymentPlanScheduled', 'contractInstallmentMaturityOptions', 'contractInstallmentQuantityOptions', 'maxBillingAmount']);
 const DO_TIPO = { Boleto: 'boletos', PunctualDiscount: 'punctualDiscounts' }; // falta um pedaço: sai o conjunto
 const adaptadas = new Map(); // consulta original → a que este ambiente aceita
 function semCampo(query, campo) {
@@ -99,6 +102,8 @@ export async function executar(original, variables = {}, arquivo = null) {
     if (!r.falha) { adaptadas.set(original, query); console.log('Kedu: este ambiente não tem todos os campos da documentação. Consulta adaptada.'); }
   }
   if (r.semAcesso) throw new HttpError(502, 'A Kedu aceitou o login, mas este usuário não tem permissão para a operação.');
+  const teto = /ultrapassa o limite permitido de (R\$\s?[\d.,]*\d)/i.exec(r.falha || '');
+  if (teto) throw falha(409, passaDoTeto(teto[1]));
   if (r.falha) throw falha(502, `A Kedu recusou a operação: ${r.falha}`, r.temporario);
   return r.dados;
 }

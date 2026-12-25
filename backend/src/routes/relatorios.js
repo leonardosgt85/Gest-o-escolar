@@ -111,11 +111,13 @@ async function dadosCargaHoraria(req) {
   else q.where({ ativo: true });
   if (req.query.serie) q.whereRaw('lower(serie) = lower(?)', [String(req.query.serie)]);
   const turmas = (await q).sort((a, b) => compararSerie(a.serie, b.serie) || String(a.nome).localeCompare(String(b.nome), 'pt-BR') || String(a.turno).localeCompare(String(b.turno), 'pt-BR'));
-  // filtro por professor: as disciplinas dele (professor sem permissão do diário só vê as próprias)
+  // filtro por professor: as turmas e disciplinas dele (professor sem permissão do diário só vê as próprias)
   const profId = soProf ? req.user.id : (req.query.professor ? Number(req.query.professor) : null);
-  const discs = profId ? await db('usuario_disciplinas').where({ usuario_id: profId }).pluck('disciplina_id') : null;
+  const doProf = profId ? await db('turma_professores').where({ usuario_id: profId }).select('turma_id', 'disciplina_id') : null;
   const out = [];
   for (const t of turmas) {
+    const discs = doProf ? doProf.filter((x) => x.turma_id === t.id).map((x) => x.disciplina_id) : null;
+    if (discs && !discs.length) continue;
     const r = await calendario.cargaHoraria(t, { bimestre, disciplinas: discs });
     if (discs && !r.linhas.length) continue;
     out.push(r);

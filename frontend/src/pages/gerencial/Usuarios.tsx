@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, qs } from '../../api';
 import { ACESSO, useAuth } from '../../auth';
 import { useAvisoSaida, useSujo, Crumbs, Alert, DataTable, FormSections, Modal, Tabs, useConfirmar, useFlash, type Section, useLimpaErro } from '../../components/ui';
@@ -28,7 +29,13 @@ export default function Usuarios() {
   const [somenteAtivos, setSomenteAtivos] = useState(true);
   const [busca, setBusca] = useState('');
   const [sel, setSel] = useState<Usuario | null>(null);
-  const [modal, setModal] = useState<{ id?: number } | null>(null);
+  const nav = useNavigate();
+  const [sp, setSp] = useSearchParams();
+  // veio de "Disciplinas e professores": abre o cadastro já como professor e volta para lá ao gravar
+  const professorNovo = sp.get('novo') === 'professor' && manut ? { professor: true, cargo: 'Professor(a)', disciplinas_ids: Number(sp.get('disciplina')) ? [Number(sp.get('disciplina'))] : [] } : null;
+  const [modal, setModal] = useState<{ id?: number; inicial?: Record<string, any> } | null>(professorNovo ? { inicial: professorNovo } : null);
+  const voltar = !!modal?.inicial;
+  const fecharModal = () => { setModal(null); if (voltar) setSp({}, { replace: true }); };
   const flash = useFlash();
   const [carregando, setCarregando] = useState(true);
   const timer = useRef<number>();
@@ -80,17 +87,18 @@ export default function Usuarios() {
           id={modal.id}
           readOnly={!manut}
           souAdmin={me?.nivel === 'Administrador'}
-          onClose={() => setModal(null)}
-          onSaved={() => { setModal(null); flash.ok('Usuário gravado.'); carregar(); }}
+          inicial={modal.inicial}
+          onClose={() => (voltar ? nav('/gerencial/cadastros/disciplinas') : fecharModal())}
+          onSaved={() => { if (voltar) { nav('/gerencial/cadastros/disciplinas'); return; } fecharModal(); flash.ok('Usuário gravado.'); carregar(); }}
         />
       )}
     </>
   );
 }
 
-function UsuarioModal({ id, readOnly, souAdmin, onClose, onSaved }: { id?: number; readOnly: boolean; souAdmin: boolean; onClose: () => void; onSaved: () => void }) {
+function UsuarioModal({ id, inicial, readOnly, souAdmin, onClose, onSaved }: { id?: number; inicial?: Record<string, any>; readOnly: boolean; souAdmin: boolean; onClose: () => void; onSaved: () => void }) {
   const [aba, setAba] = useState(0);
-  const [form, setForm] = useState<Record<string, any>>({ nivel: 'Usuário', situacao: 'Ativo', outras_informacoes: {}, permissoes_extras: {} });
+  const [form, setForm] = useState<Record<string, any>>({ nivel: 'Usuário', situacao: 'Ativo', outras_informacoes: {}, permissoes_extras: {}, ...inicial });
   const { can } = useAuth();
   const { sujo, marcarSalvo } = useSujo(form);
   const aviso = useAvisoSaida(sujo && !readOnly);
@@ -107,7 +115,11 @@ function UsuarioModal({ id, readOnly, souAdmin, onClose, onSaved }: { id?: numbe
   const irParaDisciplinas = () => window.setTimeout(() => blocoDisc.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
 
   useEffect(() => {
-    api.get('/grupos').then(setGrupos).catch(() => {});
+    api.get<{ id: number; nome: string }[]>('/grupos').then((l) => {
+      setGrupos(l);
+      const doProfessor = inicial && l.find((g) => /^professor/i.test(g.nome)); // sem perfil, o professor entraria e não veria nada
+      if (doProfessor) setForm((f) => (f.grupo_id ? f : { ...f, grupo_id: doProfessor.id }));
+    }).catch(() => {});
     if (id) api.get(`/usuarios/${id}`).then((u) => { const f = { ...u, data_limite: u.data_limite || '', disciplinas_ids: u.disciplinas_ids || [] }; setForm(f); marcarSalvo(f); }).catch((e) => setErro(e.message));
   }, [id]);
 
@@ -149,7 +161,7 @@ function UsuarioModal({ id, readOnly, souAdmin, onClose, onSaved }: { id?: numbe
   const abas = ['Dados cadastrais', ...(MOSTRAR_NAO_APLICADOS ? ['Outras Informações'] : []), 'Permissões extras'];
 
   return (
-    <Modal title={id ? `Usuário ${id}` : 'Novo usuário'} onClose={fechar} wide
+    <Modal title={id ? `Usuário ${id}` : inicial ? 'Novo professor' : 'Novo usuário'} onClose={fechar} wide
       footer={<>
         <button className="btn" onClick={fechar}>Fechar</button>
         {!readOnly && <button className="btn btn-primary" disabled={salvando} onClick={gravar}>{salvando ? 'Gravando…' : 'Gravar'}</button>}
@@ -185,7 +197,7 @@ function UsuarioModal({ id, readOnly, souAdmin, onClose, onSaved }: { id?: numbe
                   <label>Disciplinas que leciona</label>
                   <Alert>{erroDisc}</Alert>
                   <DisciplinaSelect multiple value={form.disciplinas_ids || []} onChange={(v) => setForm((f) => ({ ...f, disciplinas_ids: typeof v === 'function' ? v(f.disciplinas_ids || []) : v }))} readOnly={readOnly} podeCriar={can('gerencial.usuarios', ACESSO.manutencao) || can('gerencial.cadastros', ACESSO.manutencao)} />
-                  <small className="muted">O professor enxerga essas disciplinas em todas as turmas. Uma disciplina pode ter vários professores.</small>
+                  <small className="muted">As turmas de cada um são escolhidas em Estrutura da escola › Disciplinas e professores. É lá que o diário se baseia.</small>
                 </div>
               )}
             </div>

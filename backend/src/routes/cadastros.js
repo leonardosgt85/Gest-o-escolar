@@ -1,4 +1,5 @@
 // Cadastros de apoio ao diário: disciplinas, turmas e matriz curricular.
+import { copiarProfessores } from '../services/professoresService.js';
 import { Router } from 'express';
 import { db } from '../db.js';
 import { serieNormalizada } from '../services/seriesDb.js';
@@ -61,7 +62,9 @@ router.delete('/disciplinas/:id', gravar, wrap(async (req, res) => {
   const mat = await db('matriz_curricular').where({ disciplina_id: id }).count('* as n').first();
   const grd = await db('grade_horaria').where({ disciplina_id: id }).count('* as n').first();
   const cmp = await db('turma_componentes').where({ disciplina_id: id }).count('* as n').first();
-  if (Number(prof.n) || Number(mat.n) || Number(grd.n) || Number(cmp.n)) throw new HttpError(409, 'Esta disciplina já está em uso (professores, matriz curricular ou grade de aulas). Inative-a em vez de excluir.');
+  const vinc = await db('turma_professores').where({ disciplina_id: id }).count('* as n').first();
+  const sub = await db('diario_substituicoes').where({ disciplina_id: id }).count('* as n').first();
+  if (Number(vinc.n) || Number(sub.n) || Number(prof.n) || Number(mat.n) || Number(grd.n) || Number(cmp.n)) throw new HttpError(409, 'Esta disciplina já está em uso (professores, matriz curricular ou grade de aulas). Inative-a em vez de excluir.');
   if (!(await db('disciplinas').where({ id }).del())) throw new HttpError(404, 'Disciplina não encontrada.');
   res.json({ ok: true });
 }));
@@ -132,15 +135,20 @@ router.post('/turmas/copiar-ano', gravar, wrap(async (req, res) => {
   const f = 1 + (Number(String(req.body.reajuste_percentual ?? 0).replace(',', '.')) || 0) / 100;
   const origem = await db('turmas').where({ ano: de, ativo: true });
   if (!origem.length) throw new HttpError(409, `O ano ${de} não tem turmas ativas.`);
-  let criadas = 0;
-  for (const o of origem) {
-    const ja = await db('turmas').where({ ano: para, serie: o.serie, nome: o.nome, turno: o.turno }).first();
-    if (ja) continue;
-    const v = o.valor_parcela == null ? null : Math.round(Number(o.valor_parcela) * f * 100) / 100;
-    await db('turmas').insert({ ano: para, serie: o.serie, nome: o.nome, turno: o.turno, ativo: true, valor_parcela: v, limite_alunos: o.limite_alunos });
-    criadas += 1;
-  }
-  res.json({ criadas, existentes: origem.length - criadas });
+  let criadas = 0; let matriz = 0; let professores = 0;
+  await db.transaction(async (trx) => {
+    for (const o of origem) {
+      const ja = await trx('turmas').where({ ano: para, serie: o.serie, nome: o.nome, turno: o.turno }).first();
+      if (ja) continue;
+      const v = o.valor_parcela == null ? null : Math.round(Number(o.valor_parcela) * f * 100) / 100;
+      await trx('turmas').insert({ ano: para, serie: o.serie, nome: o.nome, turno: o.turno, ativo: true, valor_parcela: v, limite_alunos: o.limite_alunos, horario_aula_id: o.horario_aula_id });
+      criadas += 1;
+    }
+    // a matriz vem antes: o professor só entra em disciplina que a turma tem
+    if (req.body.matriz) matriz = (await copiarMatriz(trx, de, para)).copiados;
+    if (req.body.professores) professores = await copiarProfessores(trx, de, para, req.user.id);
+  });
+  res.json({ criadas, existentes: origem.length - criadas, matriz, professores });
 }));
 
 router.post('/turmas', gravar, wrap(async (req, res) => {
@@ -309,20 +317,24 @@ router.delete('/matriz/:id', gravar, wrap(async (req, res) => {
 }));
 
 // Copia a matriz de um ano para outro (a proposta da escola muda todo ano; ajusta-se depois).
-router.post('/matriz/copiar', gravar, wrap(async (req, res) => {
-  const de = inteiro(req.body.de, 'Ano de origem', { min: 2000, max: 2100 });
-  const para = inteiro(req.body.para, 'Ano de destino', { min: 2000, max: 2100 });
-  if (!de || !para || de === para) throw new HttpError(400, 'Informe anos de origem e destino diferentes.');
-  const itens = await db('matriz_curricular').where({ ano: de });
-  if (!itens.length) throw new HttpError(404, `Não há matriz cadastrada em ${de}.`);
+async function copiarMatriz(trx, de, para) {
+  const itens = await trx('matriz_curricular').where({ ano: de });
   let copiados = 0;
   for (const i of itens) {
-    const r = await db('matriz_curricular')
+    const r = await trx('matriz_curricular')
       .insert({ ano: para, serie: i.serie, disciplina_id: i.disciplina_id, carga_horaria: i.carga_horaria, aulas_semana: i.aulas_semana, dias_semana: JSON.stringify(i.dias_semana), ch_fases: i.ch_fases ? JSON.stringify(i.ch_fases) : null, unidade_ch: i.unidade_ch, esquema_id: i.esquema_id })
       .onConflict(['ano', 'serie', 'disciplina_id']).ignore().returning('id');
     copiados += r.length;
   }
-  res.json({ copiados, ignorados: itens.length - copiados });
+  return { copiados, ignorados: itens.length - copiados };
+}
+router.post('/matriz/copiar', gravar, wrap(async (req, res) => {
+  const de = inteiro(req.body.de, 'Ano de origem', { min: 2000, max: 2100 });
+  const para = inteiro(req.body.para, 'Ano de destino', { min: 2000, max: 2100 });
+  if (!de || !para || de === para) throw new HttpError(400, 'Informe anos de origem e destino diferentes.');
+  const r = await db.transaction((trx) => copiarMatriz(trx, de, para));
+  if (!r.copiados && !r.ignorados) throw new HttpError(404, `Não há matriz cadastrada em ${de}.`);
+  res.json(r);
 }));
 
 export default router;

@@ -585,14 +585,13 @@ export async function grade(turmaId) {
   // opções da tela: disciplinas (as da matriz/turma primeiro) e professores de cada disciplina
   const naTurma = new Set((await metas(t)).keys());
   const disciplinas = (await db('disciplinas').where({ ativo: true }).orWhereIn('id', [...naTurma]).select('id', 'nome', 'sigla').orderBy('nome')).map((d) => ({ ...d, na_turma: naTurma.has(d.id) }));
-  const ud = await db('usuario_disciplinas as ud').join('usuarios as u', 'u.id', 'ud.usuario_id').where('u.situacao', 'Ativo').select('u.id', 'u.nome_completo', 'ud.disciplina_id');
-  const professores = [...ud.reduce((m, r) => { if (!m.has(r.id)) m.set(r.id, { id: r.id, nome: r.nome_completo, disciplinas: [] }); m.get(r.id).disciplinas.push(r.disciplina_id); return m; }, new Map()).values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const daTurma = await db('turma_professores as v').join('usuarios as u', 'u.id', 'v.usuario_id').where({ 'v.turma_id': t.id }).whereNull('v.ate').select('v.disciplina_id', 'u.id', 'u.nome_completo as nome');
   const horario = t.horario_aula_id ? await db('horarios_aula').where({ id: t.horario_aula_id }).first('id', 'descricao') : null;
-  return { turma: { id: t.id, ano: t.ano, serie: t.serie, nome: t.nome, turno: t.turno, horario_aula_id: t.horario_aula_id, data_inicio: t.data_inicio }, horario, disciplinas, professores, tempos: temposH, versoes: vig, vigente_desde: vigAtual, linhas: atual.map(fmt), todas: Object.fromEntries(vig.map((v) => [v, versoes.get(v).map(fmt)])) };
+  return { turma: { id: t.id, ano: t.ano, serie: t.serie, nome: t.nome, turno: t.turno, horario_aula_id: t.horario_aula_id, data_inicio: t.data_inicio }, horario, disciplinas, professores: daTurma, tempos: temposH, versoes: vig, vigente_desde: vigAtual, linhas: atual.map(fmt), todas: Object.fromEntries(vig.map((v) => [v, versoes.get(v).map(fmt)])) };
 }
 
 /**
- * Grava uma versão da grade: { vigente_desde, linhas: [{dia_semana, aula, disciplina_id, professor_id}] }.
+ * Grava uma versão da grade: { vigente_desde, linhas: [{dia_semana, aula, disciplina_id}] }.
  * Mesma vigente_desde substitui a versão; outra data cria versão nova (as datas anteriores seguem a versão anterior — regra 10).
  * A aula precisa existir no horário da turma (quando ele tem tempos).
  */
@@ -601,13 +600,14 @@ export async function salvarGrade(turmaId, b) {
   const vig = b?.vigente_desde ? exigeData(b.vigente_desde, 'Vigente desde') : (t.data_inicio || `${t.ano}-01-01`);
   const temposH = t.horario_aula_id ? (await tempos(t.horario_aula_id)).map((x) => x.aula) : [];
   const discs = new Set((await db('disciplinas').pluck('id')));
+  const quem = new Map((await db('turma_professores').where({ turma_id: t.id }).whereNull('ate')).map((v) => [v.disciplina_id, v.usuario_id]));
   const linhas = (Array.isArray(b?.linhas) ? b.linhas : []).filter((l) => l && l.disciplina_id).map((l) => {
     const dia_semana = Number(l.dia_semana), aula = Number(l.aula), disciplina_id = Number(l.disciplina_id);
     if (!Number.isInteger(dia_semana) || dia_semana < 1 || dia_semana > 7) throw new HttpError(400, 'Dia da semana inválido.');
     if (!Number.isInteger(aula) || aula < 1 || aula > 20) throw new HttpError(400, 'Nº da aula inválido.');
     if (temposH.length && !temposH.includes(aula)) throw new HttpError(400, `A aula ${aula} não existe no horário da turma.`);
     if (!discs.has(disciplina_id)) throw new HttpError(400, 'Disciplina inválida.');
-    return { turma_id: t.id, dia_semana, aula, disciplina_id, professor_id: l.professor_id ? Number(l.professor_id) : null, vigente_desde: vig };
+    return { turma_id: t.id, dia_semana, aula, disciplina_id, professor_id: quem.get(disciplina_id) || null, vigente_desde: vig }; // o professor é o da turma, não se escolhe aqui
   });
   const chaves = new Set(linhas.map((l) => `${l.dia_semana}-${l.aula}`));
   if (chaves.size !== linhas.length) throw new HttpError(400, 'Há dois lançamentos no mesmo dia e aula.');
@@ -626,7 +626,7 @@ export async function excluirVersaoGrade(turmaId, vigente) {
 export async function copiarGrade(turmaId, origemId, vigente) {
   const o = await grade(origemId);
   if (!o.linhas.length) throw new HttpError(404, 'A turma de origem não tem grade.');
-  return salvarGrade(turmaId, { vigente_desde: vigente, linhas: o.linhas.map((l) => ({ ...l, professor_id: l.professor_id })) });
+  return salvarGrade(turmaId, { vigente_desde: vigente, linhas: o.linhas });
 }
 
 /* ---------- aulas previstas (tela) e ajustes ---------- */

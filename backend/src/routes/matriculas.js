@@ -1,3 +1,4 @@
+import * as kedu from '../integracoes/kedu/index.js';
 import express, { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { can } from '../middleware/auth.js';
@@ -19,6 +20,8 @@ const id = (req) => Number(req.params.id);
 const gravarValores = can('academico.valores', 2);
 
 router.get('/anos-letivos', ler, wrap(async (req, res) => res.json(await db('anos_letivos').orderBy('ano', 'desc'))));
+// maior parcela que a Kedu aceita da escola, para avisar antes de o contrato ser assinado
+router.get('/limite-parcela', ler, wrap(async (req, res) => res.json({ limite: kedu.pronta() ? await kedu.tetoDaParcela() : null })));
 router.post('/anos-letivos', gravarValores, wrap(async (req, res) => {
   const ano = Number(req.body.ano);
   if (!Number.isInteger(ano) || ano < 2000 || ano > 2100) throw new HttpError(400, 'Informe um ano válido (ex.: 2027).');

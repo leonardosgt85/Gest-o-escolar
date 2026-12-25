@@ -5,6 +5,9 @@ import { ACESSO, useAuth } from '../../auth';
 import { ACEITA, enviarCalendario } from '../academico/ImportarCalendario';
 import { Alert, Crumbs, DataTable, Modal, useFlash, useConfirmar, useLimpaErro } from '../../components/ui';
 
+import type { Quadro } from '../../components/ProfessoresTurma';
+import { useLimiteParcela } from '../../lib/matriculas';
+
 type Flash = ReturnType<typeof useFlash>;
 
 interface Turma { id: number; ano: number; serie: string; nome: string; turno: string; ativo: boolean; alunos: number; valor_parcela: number | string | null; limite_alunos: number | null; calendario_id?: number | null; horario_aula_id?: number | null; data_inicio?: string | null; data_fim?: string | null; minutos_hora_aula?: number }
@@ -23,13 +26,28 @@ export default function Turmas() {
   const [lista, setLista] = useState<Turma[]>([]);
   const [sel, setSel] = useState<Turma | null>(null);
   const [modal, setModal] = useState<{ t?: Turma } | null>(null);
+  const limite = useLimiteParcela();
+  const [quadro, setQuadro] = useState<Quadro | null>(null);
+  const acima = verValores && limite ? lista.filter((t) => t.ativo && Number(t.valor_parcela) > limite) : [];
   const [entur, setEntur] = useState(false);
   const flash = useFlash();
   const [carregando, setCarregando] = useState(true);
   const [anosCriados, setAnosCriados] = useState<number[] | null>(null); // só para quem consulta: diz se o ano ainda não existe
   useEffect(() => { if (!manut) api.get<{ ano: number }[]>('/matriculas/anos-letivos').then((r) => setAnosCriados(r.map((x) => x.ano))).catch(() => undefined); }, [manut]);
   const conf = useConfirmar();
-  const carregar = () => api.get<Turma[]>(`/cadastros/turmas${qs({ ano })}`).then(setLista).catch(flash.erro).finally(() => setCarregando(false));
+  const carregar = () => {
+    if (/^20\d\d$/.test(ano)) api.get<Quadro>(`/professores/turmas${qs({ ano })}`).then((q) => setQuadro(q)).catch(() => setQuadro(null)); else setQuadro(null);
+    return api.get<Turma[]>(`/cadastros/turmas${qs({ ano })}`).then(setLista).catch(flash.erro).finally(() => setCarregando(false));
+  };
+  /** O que ainda falta para o diário da turma funcionar por inteiro. */
+  function falta(t: Turma): string[] {
+    const x = quadro && String(quadro.ano) === ano ? quadro.turmas.find((y) => y.id === t.id) : undefined;
+    if (!x) return [];
+    if (!x.disciplinas.length) return ['Matriz'];
+    const com = new Set(quadro!.vinculos.filter((v) => v.turma_id === t.id && !v.inativo).map((v) => v.disciplina_id));
+    const vagas = x.disciplinas.filter((d) => !com.has(d)).length;
+    return [...(vagas ? [vagas === x.disciplinas.length ? 'Professores' : `${vagas} ${vagas === 1 ? 'professor' : 'professores'}`] : []), ...(x.horario ? [] : ['Horário']), ...(x.grade ? [] : ['Grade'])];
+  }
   useEffect(() => { void carregar(); }, [ano]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function excluir(t: Turma) {
@@ -51,13 +69,14 @@ export default function Turmas() {
         {manut && <button className="btn btn-green" onClick={() => setModal({})}>Nova</button>}
         {manut && <button className="btn btn-orange" disabled={!sel} onClick={() => sel && setModal({ t: sel })}>Editar</button>}
         {manut && <button className="btn" disabled={!sel} onClick={() => sel && void excluir(sel)}>Excluir</button>}
-        {verGrade && <button className="btn" disabled={!sel} onClick={() => sel && nav(`/gerencial/cadastros/turmas/${sel.id}`)}>Grade e aulas previstas</button>}
+        {verGrade && <button className="btn" disabled={!sel} onClick={() => sel && nav(`/gerencial/cadastros/turmas/${sel.id}`)}>Professores e grade</button>}
         {manut && <button className="btn" onClick={() => setEntur(true)}>Enturmar alunos</button>}
         <label className="switch">Ano letivo <input className="input" style={{ width: 90, marginLeft: 6 }} type="number" min={2000} max={2100} value={ano} onChange={(e) => setAno(e.target.value)} /></label>
       </div>
       {manut && lista.filter((t) => t.ativo && t.limite_alunos && t.alunos >= t.limite_alunos).map((t) => (
         <Alert key={t.id} kind="info">Turma {t.serie} {t.nome} ({t.turno}) está cheia ({t.alunos}/{t.limite_alunos}). Crie outra turma da série {t.serie} para novos alunos.</Alert>
       ))}
+      {acima.length > 0 && <Alert kind="info"><b>Parcela acima do limite da Kedu:</b> {acima.map((t) => `${t.serie} ${t.nome}`).join(', ')}. A Kedu só aceita boletos de até {brl(limite)} nesta escola. Peça para ela aumentar o limite antes de abrir a matrícula, senão as cobranças serão recusadas.</Alert>}
       {manut && <PlanoAno ano={ano} onCopiado={() => void carregar()} onMsg={flash} />}
       <DataTable
         loading={carregando}
@@ -74,6 +93,7 @@ export default function Turmas() {
           { header: 'Turno', width: 110, render: (t) => t.turno },
           ...(verValores ? [{ header: 'Parcela', width: 120, render: (t: Turma) => (Number(t.valor_parcela) > 0 ? brl(t.valor_parcela) : <span className="badge warn">Sem valor</span>) }] : []),
           { header: 'Alunos', width: 130, render: (t) => (t.limite_alunos ? <>{t.alunos}/{t.limite_alunos} {t.alunos >= t.limite_alunos && <span className="badge warn">Cheia</span>}</> : t.alunos) },
+          { header: 'Falta', render: (t) => { const l = falta(t); return l.length ? <span className="falta">{l.map((x) => <span key={x} className={`badge${['Horário', 'Grade'].includes(x) ? '' : ' warn'}`}>{x}</span>)}</span> : quadro && t.ativo ? <span className="badge ok">Nada</span> : null; } },
           { header: 'Situação', width: 100, render: (t) => <span className={`badge ${t.ativo ? 'ok' : 'off'}`}>{t.ativo ? 'Ativa' : 'Inativa'}</span> },
         ]}
       />
@@ -196,7 +216,7 @@ function PlanoAno({ ano, onCopiado, onMsg }: { ano: string; onCopiado: () => voi
   const [criando, setCriando] = useState(false);
   const [anos, setAnos] = useState<Letivo[] | null>(null);
   const [f, setF] = useState({ ativo: false, abertura: '', encerramento: '', divulgacao: '', parcelas: '', dia: '' });
-  const [copia, setCopia] = useState({ de: '', reajuste: '0' });
+  const [copia, setCopia] = useState({ de: '', reajuste: '0', matriz: true, professores: true });
   const [aberto, setAberto] = useState(false);
   const letivo = anos?.find((a) => String(a.ano) === ano);
   useEffect(() => { if (anos && !letivo) setAberto(true); }, [anos, letivo]);
@@ -224,8 +244,10 @@ function PlanoAno({ ano, onCopiado, onMsg }: { ano: string; onCopiado: () => voi
   }
   async function copiar() {
     try {
-      const r = await api.post<{ criadas: number; existentes: number }>('/cadastros/turmas/copiar-ano', { de: Number(copia.de), para: Number(ano), reajuste_percentual: copia.reajuste });
-      onMsg.ok(`${r.criadas === 0 ? 'Nenhuma turma copiada' : r.criadas === 1 ? '1 turma copiada' : `${r.criadas} turmas copiadas`} de ${copia.de}${r.existentes ? `; ${r.existentes} já ${r.existentes === 1 ? 'existia' : 'existiam'}` : ''}.`); onCopiado();
+      const r = await api.post<{ criadas: number; existentes: number; matriz: number; professores: number }>('/cadastros/turmas/copiar-ano', { de: Number(copia.de), para: Number(ano), reajuste_percentual: copia.reajuste, matriz: copia.matriz, professores: copia.professores });
+      const n = (q: number, um: string, varios: string) => `${q} ${q === 1 ? um : varios}`;
+      const partes = [r.criadas && n(r.criadas, 'turma', 'turmas'), r.matriz && n(r.matriz, 'disciplina na matriz', 'disciplinas na matriz'), r.professores && n(r.professores, 'professor de turma', 'professores de turma')].filter(Boolean);
+      onMsg.ok(`${partes.length ? `Copiado de ${copia.de}: ${partes.join(', ')}.` : `Nada novo para copiar de ${copia.de}.`}${r.existentes ? ` ${n(r.existentes, 'turma já existia', 'turmas já existiam')}.` : ''}`); onCopiado();
     } catch (e) { onMsg.erro(e); }
   }
   const campo = (id: string, rot: string, el: React.ReactNode) => <div className="field"><label htmlFor={id}>{rot}</label>{el}</div>;
@@ -262,7 +284,11 @@ function PlanoAno({ ano, onCopiado, onMsg }: { ano: string; onCopiado: () => voi
         {campo('cp-rj', 'Reajuste do valor (%)', <input id="cp-rj" className="input" style={{ width: 110 }} inputMode="decimal" value={copia.reajuste} onChange={(e) => setCopia({ ...copia, reajuste: e.target.value })} />)}
         <button className="btn" disabled={!copia.de} onClick={() => void copiar()}>Copiar turmas e valores</button>
       </div>
-      <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>A cópia não leva alunos nem repete turmas que já existem.</p>
+      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginTop: 8 }}>
+        <label className="switch"><input type="checkbox" checked={copia.matriz} onChange={(e) => setCopia({ ...copia, matriz: e.target.checked })} /> Levar a matriz curricular</label>
+        <label className="switch"><input type="checkbox" checked={copia.professores} onChange={(e) => setCopia({ ...copia, professores: e.target.checked })} /> Levar os professores de cada turma</label>
+      </div>
+      <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>A cópia não leva alunos nem repete o que já existe. Depois, dá para mudar a matriz e trocar qualquer professor.</p>
     </details>
   );
 }

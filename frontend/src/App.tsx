@@ -35,6 +35,7 @@ import Ajuda from './pages/Ajuda';
 import Historias from './pages/Historias';
 import AlunoItens from './pages/academico/AlunoItens';
 import ItensCatalogo from './pages/gerencial/ItensCatalogo';
+import Substituicoes from './pages/academico/Substituicoes';
 import ProfessorEscolha from './pages/ProfessorEscolha';
 import Relatorios from './pages/academico/Relatorios';
 import RelatorioDocumentos from './pages/academico/RelatorioDocumentos';
@@ -86,6 +87,7 @@ export default function App() {
         <Route path="historias" element={<Historias />} />
         <Route path="historias/:slug" element={<Historias />} />
         <Route path="academico/diario" element={<Exige perm="academico.diario"><Diario /></Exige>} />
+        <Route path="academico/substituicoes" element={<Exige perm="academico.diario" min={2}><Substituicoes /></Exige>} />
         <Route path="academico/diario/:turmaId/:did" element={<Exige perm="academico.diario"><DiarioTurma /></Exige>} />
         <Route path="academico/relatorios" element={<Exige perm="academico.alunos" alt="academico.diario"><Relatorios /></Exige>} />
         <Route path="academico/relatorios/aluno" element={<Exige perm="academico.alunos"><AlunoRelatorio /></Exige>} />
