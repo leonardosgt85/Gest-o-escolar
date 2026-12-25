@@ -6,6 +6,7 @@ import * as massa from '../services/rematriculaMassaService.js';
 import { db } from '../db.js';
 import { HttpError, wrap } from '../util.js';
 import * as svc from '../services/matriculasService.js';
+import { debitosDaMatricula } from '../services/inadimplenciaService.js';
 import * as susp from '../services/suspensaoService.js';
 import cobrancasRoutes from './cobrancas.js';
 import { modo } from '../services/autentique.js';
@@ -55,6 +56,7 @@ router.post('/aluno/:alunoId', gravar, wrap(async (req, res) => {
 
 // ----- uma matrícula -----
 router.get('/:id', ler, wrap(async (req, res) => { await svc.acompanharFamilia(id(req)); res.json(await svc.estado(id(req))); }));
+router.get('/:id/debitos', ler, wrap(async (req, res) => res.json(await debitosDaMatricula(id(req), { denovo: req.query.denovo === '1' }))));
 router.patch('/:id', gravar, wrap(async (req, res) => { await svc.atualizar(id(req), req.body, req.user.id); res.json(await svc.estado(id(req))); }));
 router.delete('/:id', gravar, wrap(async (req, res) => { await svc.excluir(id(req), req.user.id); res.json({ ok: true }); }));
 router.post('/:id/avancar', gravar, wrap(async (req, res) => { await svc.avancar(id(req), req.user.id); res.json(await svc.estado(id(req))); }));

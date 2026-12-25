@@ -6,11 +6,23 @@ import { HttpError, cpfValido, ehData, soDigitos } from '../util.js';
 import { carregar } from './documentosService.js';
 import * as kedu from '../integracoes/kedu/index.js';
 import * as comp from './comprovantesService.js';
+import { diaUtil } from './diasUteis.js';
+import * as naKedu from './keduMatriculaService.js';
 import { estado, evento } from './matriculasService.js';
 
 const hoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cuiaba' }).format(new Date());
 const somaDias = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const dataBr = (iso) => iso.split('-').reverse().join('/');
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/\u00a0/g, ' ');
+
+/** Último dia para pagar com desconto. Vencimento em dia sem banco vale até o próximo dia útil. */
+export function ultimoDiaDoDesconto(vencimento) {
+  let d = vencimento;
+  while (!diaUtil(d)) d = somaDias(d, 1);
+  return d;
+}
+/** Quanto a parcela vale na data: com desconto até o vencimento, integral depois. */
+export const valorNoDia = (c, data = hoje()) => Math.round((Number(c.valor) - (Number(c.desconto) > 0 && data <= ultimoDiaDoDesconto(c.vencimento) ? Number(c.desconto) : 0)) * 100) / 100;
 
 /** Vencimentos mensais a partir de janeiro do ano letivo; o que já passou vai para daqui a 3 dias. */
 export function vencimentos(ano, dia, quantidade, base = hoje()) {
@@ -22,7 +34,26 @@ export function vencimentos(ano, dia, quantidade, base = hoje()) {
   });
 }
 
-const planoVivo = (id, trx = db) => trx('cobranca_planos').where({ matricula_id: id }).whereNot({ status: 'cancelado' }).first();
+/** O contrato da Kedu tem uma data para a 1ª parcela e um dia para as demais: não cabe mês já vencido empurrado para a frente. */
+export const cabeNoContrato = (lista, dia) => lista.every((v, i) => (Number(v.slice(0, 4)) - Number(lista[0].slice(0, 4))) * 12 + Number(v.slice(5, 7)) === i + 1 && (i === 0 || Number(v.slice(8)) === Math.min(dia, new Date(Date.UTC(Number(v.slice(0, 4)), Number(v.slice(5, 7)), 0)).getUTCDate())));
+/** Valor, desconto e vencimentos da matrícula, como vão para a Kedu. */
+export function termosDa(m) {
+  const integral = Number(m.valor_parcela || 0);
+  const valor = Math.round(integral * (1 - Number(m.desconto_percentual || 0) / 100) * 100) / 100; // até o vencimento
+  if (!(valor > 0)) throw new HttpError(409, 'A parcela desta matrícula está sem valor. Confira o valor da turma e o desconto no passo 2.');
+  if (!m.parcelas || !m.dia_vencimento) throw new HttpError(409, 'Faltam o número de parcelas e o dia do vencimento.');
+  const lista = vencimentos(m.ano, m.dia_vencimento, m.parcelas);
+  return { valor: integral, liquido: valor, desconto: Math.round((integral - valor) * 100) / 100, dia: m.dia_vencimento, vencimentos: lista, cabe: cabeNoContrato(lista, m.dia_vencimento) };
+}
+/** O que a Kedu exige do responsável. No sandbox, só cadastro fictício. */
+export function exigeCadastro(p) {
+  if (!p) throw new HttpError(400, 'Defina o responsável no passo 2.');
+  kedu.exigeDadosFicticios(p);
+  const falta = [[cpfValido(p.cpf), 'CPF válido'], [p.email, 'e-mail'], [p.cep, 'CEP'], [p.rua, 'rua'], [p.numero, 'número'], [p.bairro, 'bairro'], [p.cidade, 'cidade'], [p.uf, 'UF']].filter(([ok]) => !ok).map(([, n]) => n);
+  if (falta.length) throw new HttpError(400, `Complete o cadastro de ${p.nome} antes de gerar as cobranças. Falta: ${falta.join(', ')}.`, { falta });
+}
+
+export const planoVivo = (id, trx = db) => trx('cobranca_planos').where({ matricula_id: id }).whereNot({ status: 'cancelado' }).first();
 async function exigePlano(id) {
   const p = await planoVivo(id);
   if (!p || p.status !== 'ativo') throw new HttpError(409, 'Esta matrícula ainda não tem cobranças.');
@@ -55,11 +86,12 @@ export async function listar(id) {
     cartao: config.kedu.cartao,
     situacao: p?.status || null,
     sincronizado_em: p?.sincronizado_em || null,
-    parcelas: itens.map((c) => ({ id: c.id, numero: c.numero, vencimento: c.vencimento, valor: Number(c.valor), status: c.status, linha_digitavel: ocupada(c) ? null : c.linha_digitavel, pix: ocupada(c) ? null : c.pix, valor_pago: c.valor_pago == null ? null : Number(c.valor_pago), pago_em: c.pago_em, forma: c.forma, recebimento: rec(recs.get(c.id)), comprovante: comp.publico(comps.get(c.id)) })),
+    kedu: await naKedu.resumo(id, p),
+    parcelas: itens.map((c) => ({ id: c.id, numero: c.numero, vencimento: c.vencimento, valor: Number(c.desconto) > 0 && c.status === 'PAID' && c.valor_pago != null ? Number(c.valor_pago) : valorNoDia(c), integral: Number(c.valor), desconto: Number(c.desconto), garantida: c.garantida, status: c.status, linha_digitavel: ocupada(c) ? null : c.linha_digitavel, pix: ocupada(c) ? null : c.pix, valor_pago: c.valor_pago == null ? null : Number(c.valor_pago), pago_em: c.pago_em, forma: c.forma, recebimento: rec(recs.get(c.id)), comprovante: comp.publico(comps.get(c.id)) })),
   };
 }
 
-async function vinculo(tipo, localId, criar) {
+export async function vinculo(tipo, localId, criar) {
   const chave = { ambiente: kedu.ambiente(), tipo, local_id: localId };
   const v = await db('kedu_vinculos').where(chave).first();
   if (v) return v.ref_id;
@@ -68,49 +100,75 @@ async function vinculo(tipo, localId, criar) {
   return ref;
 }
 
-export async function gerar(id, usuarioId) {
+/** Aluno na Kedu, ligado a este responsável: quem assina pode mudar de um ano para o outro. */
+export async function vinculoDoAluno(aluno, responsavelRef) {
+  let novo = false;
+  const ref = await vinculo('aluno', aluno.id, () => { novo = true; return kedu.incluirDependente(aluno, responsavelRef); });
+  if (!novo) await kedu.ligarResponsavel(ref, responsavelRef);
+  return ref;
+}
+
+/** `semGarantia`: escolha da secretaria quando os vencimentos não cabem no contrato da Kedu. */
+export async function gerar(id, usuarioId, { semGarantia = false } = {}) {
   kedu.exigeConfigurada();
+  await naKedu.esperar(id); // o envio do contrato pode estar em andamento logo depois da assinatura
   return comTrava(id, async () => {
     const e = await estado(id);
     const m = e.matricula;
     if (m.status === 'ativa') throw new HttpError(409, 'Matrícula já efetivada.');
     if (!e.checks.assinado) throw new HttpError(409, 'As cobranças só são geradas depois da assinatura do contrato.');
     if (e.checks.parcela) throw new HttpError(409, 'A 1ª parcela já foi confirmada à mão. Desfaça a confirmação antes de gerar as cobranças.');
-    const valor = Math.round(Number(m.valor_parcela || 0) * (1 - Number(m.desconto_percentual || 0) / 100) * 100) / 100;
-    if (!(valor > 0)) throw new HttpError(409, 'A parcela desta matrícula está sem valor. Confira o valor da turma e o desconto no passo 2.');
-    if (!m.parcelas || !m.dia_vencimento) throw new HttpError(409, 'Faltam o número de parcelas e o dia do vencimento.');
+    const termos = termosDa(m);
     const { aluno, responsaveis } = await carregar(m.aluno_id);
     const p = responsaveis[m.responsavel_chave];
-    if (!p) throw new HttpError(400, 'Defina o responsável no passo 2.');
-    kedu.exigeDadosFicticios(p);
-    const falta = [[cpfValido(p.cpf), 'CPF válido'], [p.email, 'e-mail'], [p.cep, 'CEP'], [p.rua, 'rua'], [p.numero, 'número'], [p.bairro, 'bairro'], [p.cidade, 'cidade'], [p.uf, 'UF']].filter(([ok]) => !ok).map(([, n]) => n);
-    if (falta.length) throw new HttpError(400, `Complete o cadastro de ${p.nome} antes de gerar as cobranças. Falta: ${falta.join(', ')}.`, { falta });
+    exigeCadastro(p);
 
     let plano = await planoVivo(id);
     if (plano?.status === 'ativo') throw new HttpError(409, 'As cobranças desta matrícula já foram geradas.');
     if (plano && plano.ambiente !== kedu.ambiente()) throw new HttpError(409, 'Há uma geração incompleta em outro ambiente da Kedu.');
-    if (!plano) [plano] = await db('cobranca_planos').insert({ matricula_id: id, ambiente: kedu.ambiente(), identificador: `CSM-${m.ano}-${id}-${crypto.randomBytes(4).toString('hex')}`, criado_por: usuarioId }).returning('*');
+    const garantido = plano ? plano.garantido : kedu.comGarantia() && !(semGarantia && !termos.cabe);
+    if (garantido && !plano && !termos.cabe) throw new HttpError(409, naKedu.NAO_CABE);
+    const criarPlano = async () => { [plano] = await db('cobranca_planos').insert({ matricula_id: id, ambiente: kedu.ambiente(), garantido, identificador: `CSM-${m.ano}-${id}-${crypto.randomBytes(4).toString('hex')}`, criado_por: usuarioId }).returning('*'); };
 
-    // tentativa anterior pode ter criado o plano sem a resposta chegar: procura antes de criar outro
-    let remoto = await kedu.planoPorIdentificador(plano.identificador);
-    if (!remoto) {
-      const responsavelRef = await vinculo('pessoa', p.id, async () => (await kedu.acharResponsavel(soDigitos(p.cpf))) || kedu.incluirResponsavel(p));
-      const dependenteRef = await vinculo('aluno', aluno.id, () => kedu.incluirDependente(aluno, responsavelRef));
-      const parcelas = vencimentos(m.ano, m.dia_vencimento, m.parcelas).map((vencimento, i) => ({ numero: i + 1, vencimento, valor }));
-      const ref = await kedu.criarPlano({ responsavelRef, dependenteRef, identificador: plano.identificador, parcelas });
-      remoto = await kedu.planoPorRef(ref);
+    let remoto; let combinado = termos;
+    if (garantido) {
+      const linha = await naKedu.garantirEnvio(id, { m, aluno, p }); // falhou aqui: nenhuma cobrança começou a ser gerada
+      if (!plano) await criarPlano();
+      remoto = await naKedu.parcelasDoContrato(linha);
+      combinado = linha.termos;
+    } else {
+      const retomada = !!plano;
+      if (!plano) await criarPlano();
+      // tentativa anterior pode ter criado o plano sem a resposta chegar: procura antes de criar outro
+      remoto = retomada ? await kedu.planoPorIdentificador(plano.identificador) : null;
+      if (!remoto) {
+        const responsavelRef = await vinculo('pessoa', p.id, async () => (await kedu.acharResponsavel(soDigitos(p.cpf))) || kedu.incluirResponsavel(p));
+        const dependenteRef = await vinculoDoAluno(aluno, responsavelRef);
+        const parcelas = termos.vencimentos.map((vencimento, i) => ({ numero: i + 1, vencimento, valor: termos.valor, desconto: termos.desconto }));
+        remoto = await kedu.planoPorRef(await kedu.criarPlano({ responsavelRef, dependenteRef, identificador: plano.identificador, parcelas }));
+      }
     }
     if (remoto?.cobrancas.length !== m.parcelas) throw new HttpError(502, `A Kedu devolveu ${remoto?.cobrancas.length || 0} de ${m.parcelas} parcelas. Tente de novo; nada será cobrado em dobro.`);
+    const ordem = [...remoto.cobrancas].sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.codigo - b.codigo);
+    // boleto errado não chega à família: a geração para aqui e a secretaria pode desistir dela
+    const parar = (texto) => { throw new HttpError(502, `${texto} Desista desta geração e avise o suporte.`); };
+    const errada = ordem.find((c) => Math.abs(c.desconto - combinado.desconto) > 0.01 || Math.abs(c.valor - combinado.valor) > 0.01);
+    if (errada) parar(`A Kedu gerou a parcela com valor ${brl(errada.valor)} e desconto ${brl(errada.desconto)}; o certo é ${brl(combinado.valor)} e ${brl(combinado.desconto)}.`);
+    if (garantido) {
+      const n = ordem.findIndex((c, i) => c.vencimento !== combinado.vencimentos[i]);
+      if (n >= 0) parar(`A Kedu gerou a parcela ${n + 1} para ${dataBr(ordem[n].vencimento)}; o certo é ${dataBr(combinado.vencimentos[n])}.`);
+      if (ordem.some((c) => !c.garantida)) parar('A Kedu gerou parcelas sem garantia.');
+    }
     await db.transaction(async (trx) => {
-      const ordem = [...remoto.cobrancas].sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.codigo - b.codigo);
-      for (const [i, c] of ordem.entries()) await trx('cobrancas').insert({ plano_id: plano.id, numero: i + 1, origem_id: c.codigo, ...campos(c) });
+      for (const [i, c] of ordem.entries()) await trx('cobrancas').insert({ plano_id: plano.id, numero: i + 1, origem_id: c.codigo, desconto: combinado.desconto, ...campos(c) });
       await trx('cobranca_planos').where({ id: plano.id }).update({ ref_id: remoto.ref, status: 'ativo', sincronizado_em: new Date() });
-      await evento(trx, id, 'cobrancas_geradas', 'Cobranças geradas', `${m.parcelas} parcelas de ${brl(valor)} na Kedu (${kedu.ambiente()}).`, usuarioId);
+      await evento(trx, id, 'cobrancas_geradas', 'Cobranças geradas', `${m.parcelas} parcelas de ${brl(termos.liquido)}${combinado.desconto > 0 ? ` até o vencimento (${brl(combinado.valor)} depois)` : ''} na Kedu (${kedu.ambiente()})${garantido ? ', com garantia' : ', sem garantia'}.`, usuarioId);
     });
   });
 }
 
 const campos = (c) => ({
+  garantida: c.garantida,
   vencimento: c.vencimento, valor: c.valor, status: c.status, ref_id: c.ref, linha_digitavel: c.linha_digitavel, pix: c.pix,
   valor_pago: c.valor_pago, pago_em: c.pago_em, forma: c.forma, updated_at: new Date(),
 });
@@ -208,13 +266,14 @@ export async function cancelar(id, motivo, usuarioId) {
     if (incompleto) { // geração que não terminou: se a Kedu chegou a criar o plano, conclui o cancelamento lá também
       const p = await planoVivo(id);
       if (p?.status !== 'criando' || p.ambiente !== kedu.ambiente()) throw new HttpError(409, 'A situação mudou. Atualize a página.');
-      const remoto = await kedu.planoPorIdentificador(p.identificador);
+      const remoto = p.garantido ? await naKedu.planoDoContrato(id) : await kedu.planoPorIdentificador(p.identificador);
       if (remoto) {
         const r = await kedu.cancelarPlano(remoto.ref, texto.slice(0, 200));
         if (r.falhas) throw new HttpError(502, 'A Kedu não cancelou todas as parcelas. Tente de novo.');
       }
       await db('cobranca_planos').where({ id: p.id }).update({ status: 'cancelado' });
       await evento(db, id, 'cobrancas_canceladas', 'Geração de cobranças cancelada', texto.slice(0, 300), usuarioId);
+      await naKedu.cancelarEnviada(id);
       return;
     }
     const plano = await exigePlano(id);
@@ -229,6 +288,7 @@ export async function cancelar(id, motivo, usuarioId) {
       await trx('cobranca_planos').where({ id: plano.id }).update({ status: 'cancelado' });
       await evento(trx, id, 'cobrancas_canceladas', 'Cobranças canceladas', texto.slice(0, 300), usuarioId);
     });
+    await naKedu.cancelarEnviada(id);
   });
 }
 
@@ -282,10 +342,13 @@ async function verificar(trx, matriculaId, rec, numero, erro) {
   await evento(trx, matriculaId, 'baixa_verificar', `Verificar a baixa da parcela ${numero}`, erro.slice(0, 300), null);
 }
 
+/** A escola aceitou o valor com desconto depois do vencimento: a Kedu precisa saber que a diferença foi perdoada. */
+const descontoMantido = (c, rec) => (Number(c.desconto) > 0 && rec.data > ultimoDiaDoDesconto(c.vencimento) && Math.abs(Number(rec.valor) - (Number(c.valor) - Number(c.desconto))) < 0.01 ? Number(c.desconto) : 0);
+
 /** Envia as baixas que esperam. Tela, aviso da Kedu e rotina periódica passam por aqui. Devolve se alguma foi enviada. */
 async function enviarBaixas(id, plano) {
   const fila = await db('recebimentos_escola as r').join('cobrancas as c', 'c.id', 'r.cobranca_id').where({ 'c.plano_id': plano.id, 'r.situacao': 'aguardando' })
-    .where((q) => q.where('r.proxima_em', '<=', new Date()).orWhere((x) => x.whereIn('r.status_kedu', ESPERAR).whereNotIn('c.status', ESPERAR))).orderBy('c.numero').select('r.id', 'c.numero', 'c.origem_id');
+    .where((q) => q.where('r.proxima_em', '<=', new Date()).orWhere((x) => x.whereIn('r.status_kedu', ESPERAR).whereNotIn('c.status', ESPERAR))).orderBy('c.numero').select('r.id', 'c.numero', 'c.origem_id', 'c.vencimento', 'c.valor', 'c.desconto');
   if (!fila.length) return false;
   let enviou = false;
   try {
@@ -302,7 +365,7 @@ async function enviarBaixas(id, plano) {
         if (ESPERAR.includes(via.status)) { await esperar(rec, via.status); continue; }
         if (!ACEITAM_BAIXA.includes(via.status)) { await verificar(db, id, rec, f.numero, 'A cobrança não está mais em aberto na Kedu.'); continue; }
         try {
-          const ok = await kedu.baixaManual({ ref: via.ref, valor: Number(rec.valor), data: rec.data, forma: rec.forma, nota: ['Recebido na escola', rec.comprovante && `comprovante ${rec.comprovante}`, rec.observacao].filter(Boolean).join('. ').slice(0, 200) });
+          const ok = await kedu.baixaManual({ ref: via.ref, valor: Number(rec.valor), desconto: descontoMantido(f, rec), data: rec.data, forma: rec.forma, nota: ['Recebido na escola', rec.comprovante && `comprovante ${rec.comprovante}`, rec.observacao].filter(Boolean).join('. ').slice(0, 200) });
           if (ok) { await enviada(rec); enviou = true; } else await verificar(db, id, rec, f.numero, 'A Kedu não confirmou a baixa.');
         } catch (e) {
           if (kedu.faltaRegistro(e.message)) await esperar(rec, 'AWAITING_REGISTRATION');
@@ -339,14 +402,15 @@ export async function enviarPendentes() {
   }
 }
 
-/** Valor original e, se já venceu, com juros e multa na data em que a família pagou. */
+/** Valor da parcela na data em que a família pagou. Vencida: integral, com o desconto mantido e com juros e multa. */
 export async function valorNaData(id, cobrancaId, data) {
   const { c } = await exigeCobranca(id, cobrancaId);
   if (!ehData(data) || data > hoje()) throw new HttpError(400, 'Data do recebimento inválida.');
-  const original = Number(c.valor);
-  if (data <= c.vencimento) return { original, atualizado: null };
+  const original = valorNoDia(c, data);
+  const comDesconto = Number(c.desconto) > 0 && original === Number(c.valor) ? Math.round((original - Number(c.desconto)) * 100) / 100 : null;
+  if (data <= ultimoDiaDoDesconto(c.vencimento)) return { original, com_desconto: null, atualizado: null };
   const v = Math.round((await kedu.valorAtualizado(c.ref_id, data)) * 100) / 100;
-  return { original, atualizado: v > 0 && v !== original ? v : null };
+  return { original, com_desconto: comDesconto, atualizado: v > original ? v : null };
 }
 
 const pareceCartao = (s) => (s.replace(/[ .-]/g, '').match(/\d{13,19}/g) || []).some((n) => [...n].reverse().reduce((t, d, i) => { const x = Number(d) * (i % 2 ? 2 : 1); return t + (x > 9 ? x - 9 : x); }, 0) % 10 === 0);
@@ -363,7 +427,7 @@ export async function recebidoNaEscola(id, cobrancaId, b, usuarioId) {
     const { plano, c } = await exigeCobranca(id, cobrancaId);
     await exigeSemRecebimento(c);
     if (![...ACEITAM_BAIXA, ...ESPERAR].includes(c.status)) throw new HttpError(409, c.status === 'PAID' ? 'Esta parcela já está paga na Kedu.' : 'Esta parcela não está em aberto.');
-    let valor = Number(c.valor);
+    let valor = b.manter_desconto === true ? Math.round((Number(c.valor) - Number(c.desconto)) * 100) / 100 : valorNoDia(c, data);
     if (b.com_encargos === true) {
       const v = await valorNaData(id, cobrancaId, data);
       if (v.atualizado == null || v.atualizado !== Number(b.valor_visto)) throw new HttpError(409, 'O valor com juros e multa mudou. Confira de novo antes de registrar.');
@@ -446,7 +510,7 @@ const atrasadas = (q) => q.whereNull('r.validada_em').where((x) => x.where({ 'r.
 /** Números do controle. Serve ao alerta e, no futuro, ao card do dashboard. */
 export async function resumoBaixas() {
   const n = async (q) => { const x = await q.first(db.raw('count(*)::int as qtd'), db.raw('coalesce(sum(r.valor), 0)::float as valor')); return { qtd: x.qtd, valor: x.valor }; };
-  const k = async (q) => { const x = await q.first(db.raw('count(*)::int as qtd'), db.raw('coalesce(sum(c.valor), 0)::float as valor')); return { qtd: x.qtd, valor: x.valor }; };
+  const k = async (q) => { const l = await q.select(comp.CAMPOS_VALOR); return { qtd: l.length, valor: l.reduce((s, x) => s + comp.valorPago(x), 0) }; };
   const soma = (a, b) => ({ qtd: a.qtd + b.qtd, valor: Math.round((a.valor + b.valor) * 100) / 100 });
   const [a1, a2, s1, s2, v1, v2] = await Promise.all([n(atrasadas(baixas())), k(comp.foraDoPrazo(comp.controle())), n(baixas().whereNull('r.validada_em')), k(comp.controle().whereNot({ 'x.situacao': 'validado' })), n(baixas().whereNotNull('r.validada_em')), k(comp.controle().where({ 'x.situacao': 'validado' }))]);
   const [alerta, semValidacao, validadas] = [soma(a1, a2), soma(s1, s2), soma(v1, v2)];
@@ -468,7 +532,7 @@ export async function controleBaixas({ filtro, busca, completo }) {
   }));
   const deBoleto = (await qc.limit(200)).map((x) => ({
     tipo: 'comprovante', id: x.id, matricula_id: x.matricula_id, aluno: x.aluno, ano: x.ano, numero: x.numero, em: x.created_at, ...comp.situacaoComprovante(x),
-    ...(completo ? { valor: Number(x.valor), data: x.data, origem: x.origem, por: x.por } : {}),
+    ...(completo ? { valor: comp.valorPago(x), data: x.data, origem: x.origem, por: x.por } : {}),
   }));
   const itens = [...daEscola, ...deBoleto].sort(filtro === 'validadas' && completo ? (a, b) => new Date(b.validada_em) - new Date(a.validada_em) : (a, b) => new Date(a.em) - new Date(b.em)).slice(0, 200);
   return { completo, resumo, itens };
@@ -485,7 +549,7 @@ export async function paraFamilia(id) {
   const recebida = !!c && !!(await recebimentoVivo(c.id));
   return {
     teste: kedu.ambiente() !== 'producao', cartao: config.kedu.cartao,
-    parcela: c ? { valor: Number(c.valor), vencimento: c.vencimento, recebida, comprovante: analise ? { data: comprovante.data, prazo: comprovante.prazo, verificar: !comp.valeProvisorio(comprovante) } : null, aberta: !recebida && !comprovante && ABERTAS.includes(c.status), registrando: c.status === 'AWAITING_REGISTRATION', pix: recebida || comprovante ? null : c.pix, linha_digitavel: recebida || comprovante ? null : c.linha_digitavel } : null,
+    parcela: c ? { valor: valorNoDia(c), integral: Number(c.valor), desconto: Number(c.desconto), vencimento: c.vencimento, recebida, comprovante: analise ? { data: comprovante.data, prazo: comprovante.prazo, verificar: !comp.valeProvisorio(comprovante) } : null, aberta: !recebida && !comprovante && ABERTAS.includes(c.status), registrando: c.status === 'AWAITING_REGISTRATION', pix: recebida || comprovante ? null : c.pix, linha_digitavel: recebida || comprovante ? null : c.linha_digitavel } : null,
   };
 }
 export async function primeiraParcela(id) {

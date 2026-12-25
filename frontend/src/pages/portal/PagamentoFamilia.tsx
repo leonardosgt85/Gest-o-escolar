@@ -3,7 +3,7 @@ import QrCode from '../../components/QrCode';
 
 export interface Pagamento {
   teste: boolean; cartao: boolean;
-  parcela: { valor: number; vencimento: string; recebida: boolean; comprovante: { data: string; prazo: string; verificar: boolean } | null; aberta: boolean; registrando: boolean; pix: string | null; linha_digitavel: string | null } | null;
+  parcela: { valor: number; integral: number; desconto: number; vencimento: string; recebida: boolean; comprovante: { data: string; prazo: string; verificar: boolean } | null; aberta: boolean; registrando: boolean; pix: string | null; linha_digitavel: string | null } | null;
 }
 type Forma = 'pix' | 'boleto' | 'cartao';
 const NOMES: Record<Forma, string> = { pix: 'Pix', boleto: 'Boleto', cartao: 'Cartão de crédito' };
@@ -60,6 +60,7 @@ export default function PagamentoFamilia({ dados, ocupado, gerar, abrir, comprov
     <>
       {aviso}
       <p className="pt-valor">1ª parcela: <b>{brl(p.valor)}</b> · vence em <b>{dia(p.vencimento)}</b></p>
+      {p.desconto > 0 && p.valor < p.integral && <p className="pt-muted">Já com o desconto de {brl(p.desconto)}, que vale até o vencimento. Depois, a parcela volta a {brl(p.integral)}, com multa e juros.</p>}
       {formas.length > 1 && (
         <div className="pt-formas" role="group" aria-label="Forma de pagamento">
           {formas.map((f) => <button key={f} aria-pressed={forma === f} className={forma === f ? 'on' : ''} onClick={() => { setEscolhida(f); setErro(''); }}>{NOMES[f]}</button>)}

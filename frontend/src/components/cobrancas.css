@@ -26,3 +26,5 @@
 .cob-encargos label { display: flex; gap: 8px; align-items: center; }
 .cob-det { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 12px 0 0; font-size: 14px; }
 .cob-det dt { color: var(--muted); } .cob-det dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.cob-kedu { display: flex; gap: 10px 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; border: 1px solid #f0d060; background: #fff8dc; border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; }
+.cob-kedu p { margin: 0; flex: 1 1 260px; font-size: 13px; overflow-wrap: anywhere; }

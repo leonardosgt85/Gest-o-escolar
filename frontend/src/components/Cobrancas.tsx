@@ -10,8 +10,9 @@ import { Alert, Modal, useFlash } from './ui';
 import './cobrancas.css';
 
 interface Recebimento extends Validacao { id: number; situacao: 'aguardando' | 'concluida' | 'verificar'; valor: number; data: string; forma: string; comprovante: string | null; observacao: string | null; erro: string | null; por: string | null; em: string }
-interface Parcela { recebimento: Recebimento | null; comprovante: Comprovante | null; id: number; numero: number; vencimento: string; valor: number; status: string; linha_digitavel: string | null; pix: string | null; valor_pago: number | null; pago_em: string | null; forma: string | null }
-export interface DadosCobranca { ligada: boolean; ambiente: 'sandbox' | 'producao'; cartao: boolean; situacao: 'criando' | 'ativo' | null; sincronizado_em: string | null; parcelas: Parcela[] }
+interface Parcela { recebimento: Recebimento | null; comprovante: Comprovante | null; id: number; numero: number; vencimento: string; valor: number; integral: number; desconto: number; garantida: boolean; status: string; linha_digitavel: string | null; pix: string | null; valor_pago: number | null; pago_em: string | null; forma: string | null }
+interface NaKedu { situacao: 'pendente' | 'enviada' | 'concluida' | 'verificar' | 'cancelando' | null; registro: string | null; erro: string | null; tenta_sozinho: boolean; documento: 'PENDING_VALIDATION' | 'VALIDATED' | 'DENIED' | null; documento_motivo: string | null; garantia_possivel: boolean }
+export interface DadosCobranca { kedu: NaKedu | null; ligada: boolean; ambiente: 'sandbox' | 'producao'; cartao: boolean; situacao: 'criando' | 'ativo' | null; sincronizado_em: string | null; parcelas: Parcela[] }
 
 const STATUS: Record<string, [string, string]> = {
   PAID: ['Paga', 'ok'], PENDING: ['Em aberto', 'info'], AWAITING_REGISTRATION: ['Registrando', 'mute'], AWAITING_GENERATION: ['Gerando', 'mute'], OVERDUE: ['Vencida', 'danger'], EXPIRED: ['Vencida', 'danger'],
@@ -31,7 +32,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
   const [d, setD] = useState<DadosCobranca | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [cancelando, setCancelando] = useState<string | null>(null);
-  const [escola, setEscola] = useState<{ p: Parcela; forma: string; data: string; comprovante: string; observacao: string; encargos: boolean; atualizado: number | null; aviso: string } | null>(null);
+  const [escola, setEscola] = useState<{ p: Parcela; forma: string; data: string; comprovante: string; observacao: string; opcao: 'original' | 'desconto' | 'encargos'; original: number; comDesconto: number | null; atualizado: number | null; aviso: string } | null>(null);
   const [rec, setRec] = useState<{ p: Parcela; motivo: string | null } | null>(null);
   const [pix, setPix] = useState<{ p: Parcela; copiado: boolean } | null>(null);
   const [cartao, setCartao] = useState<{ p: Parcela; url: string; copiado: boolean } | null>(null);
@@ -65,10 +66,10 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
   const alvo = escola?.p.id; const dataPg = escola?.data || ''; const vencida = !!escola && !!dataPg && dataPg > escola.p.vencimento.slice(0, 10) && dataPg <= hojeCuiaba();
   useEffect(() => {
     if (!alvo) return undefined;
-    setEscola((x) => (x ? { ...x, atualizado: null, encargos: false, aviso: vencida ? 'Buscando o valor com juros e multa…' : '' } : x));
+    setEscola((x) => (x ? { ...x, original: x.p.valor, comDesconto: null, atualizado: null, opcao: 'original', aviso: vencida ? 'Buscando o valor com juros e multa…' : '' } : x));
     if (!vencida) return undefined;
     let vale = true;
-    api.get<{ atualizado: number | null }>(`${url}/${alvo}/valor?data=${dataPg}`).then((r) => { if (vale) setEscola((x) => (x ? { ...x, atualizado: r.atualizado, aviso: '' } : x)); }).catch(() => { if (vale) setEscola((x) => (x ? { ...x, aviso: 'A Kedu não informou os juros e a multa agora. Só o valor original pode ser registrado.' } : x)); });
+    api.get<{ original: number; com_desconto: number | null; atualizado: number | null }>(`${url}/${alvo}/valor?data=${dataPg}`).then((r) => { if (vale) setEscola((x) => (x ? { ...x, original: r.original, comDesconto: r.com_desconto, atualizado: r.atualizado, aviso: '' } : x)); }).catch(() => { if (vale) setEscola((x) => (x ? { ...x, original: x.p.integral, comDesconto: x.p.desconto > 0 ? x.p.integral - x.p.desconto : null, aviso: 'A Kedu não informou os juros e a multa agora. Registre sem eles ou tente mais tarde.' } : x)); });
     return () => { vale = false; };
   }, [alvo, dataPg, vencida, url]);
 
@@ -76,11 +77,18 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
     flash.clear(); setErroModal(''); setOcupado(true);
     try { aplicar(await fn()); setCancelando(null); setEscola(null); flash.ok(ok); mudou.current(); } catch (e) { if (modal) setErroModal((e as Error).message); else flash.erro(e); } finally { setOcupado(false); }
   }
+  async function tentarKedu() {
+    flash.clear(); setOcupado(true);
+    try {
+      const n = await api.post<DadosCobranca>(`${url}/matricula-kedu`); aplicar(n);
+      if (!n.kedu?.erro) flash.ok('Matrícula acertada na Kedu.');
+    } catch (e) { flash.erro(e); } finally { setOcupado(false); }
+  }
   async function registrar() {
     if (!escola || ocupado) return;
     flash.clear(); setErroModal(''); setOcupado(true);
     try {
-      const n = await api.post<DadosCobranca>(`${url}/${escola.p.id}/recebido-na-escola`, { forma: escola.forma, data: escola.data, comprovante: escola.forma === 'dinheiro' ? '' : escola.comprovante, observacao: escola.observacao, com_encargos: escola.encargos, valor_visto: escola.atualizado });
+      const n = await api.post<DadosCobranca>(`${url}/${escola.p.id}/recebido-na-escola`, { forma: escola.forma, data: escola.data, comprovante: escola.forma === 'dinheiro' ? '' : escola.comprovante, observacao: escola.observacao, com_encargos: escola.opcao === 'encargos', manter_desconto: escola.opcao === 'desconto', valor_visto: escola.atualizado });
       aplicar(n); setEscola(null); mudou.current(); window.dispatchEvent(new Event('recebimento-mudou'));
       const r = n.parcelas.find((x) => x.id === escola.p.id); const s = r?.recebimento;
       if (s?.validada_em) flash.ok('Pagamento registrado e baixa validada na Kedu.');
@@ -117,21 +125,32 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
   }
 
   if (!d || (!d.ligada && !d.parcelas.length) || (efetivada && !d.parcelas.length)) return null;
+  const k0 = d.kedu; const semGarantia = !!k0 && !k0.garantia_possivel && !d.parcelas.length;
+  const problema = k0?.erro || (k0?.documento === 'DENIED' ? `A Kedu negou o contrato${k0.documento_motivo ? `: ${k0.documento_motivo}` : '.'}` : '');
   const pagas = d.parcelas.filter((p) => p.status === 'PAID' || p.recebimento).length;
   return (
     <section className="cob" aria-label="Cobranças">
       <div className="cob-top">
         <h3>Cobranças</h3>
         {d.ambiente !== 'producao' && <span className="chip warn">Ambiente de testes da Kedu: nada é cobrado</span>}
+        {k0?.registro && !problema && <span className="chip ok" title={`Matrícula ${k0.registro}`}>Matrícula na Kedu</span>}
+        {k0 && d.parcelas.length > 0 && <span className={`chip ${d.parcelas.every((p) => p.garantida) ? 'ok' : 'mute'}`}>{d.parcelas.every((p) => p.garantida) ? 'Com garantia' : 'Sem garantia'}</span>}
+        {k0?.documento === 'PENDING_VALIDATION' && !problema && <span className="chip info">Contrato enviado</span>}
         <span style={{ flex: 1 }} />
         {d.parcelas.length > 0 && podeGravar && <button className="btn btn-sm" disabled={ocupado} onClick={() => void exec(() => api.post(`${url}/atualizar`), 'Situação atualizada.')}><Icon name="refresh" size={14} /> Atualizar</button>}
         {d.parcelas.length > 0 && pagas === 0 && !d.parcelas.some((p) => p.comprovante) && !efetivada && podeGravar && <button className="btn btn-sm btn-danger" disabled={ocupado} onClick={() => { setErroModal(''); setCancelando(''); }}>Cancelar cobranças</button>}
       </div>
       {flash.msg && <Alert kind={flash.msg.kind} onClose={flash.clear}>{flash.msg.text}</Alert>}
+      {problema && (
+        <div className="cob-kedu" role="status">
+          <p><b>Matrícula na Kedu:</b> {problema}{k0?.tenta_sozinho && ' O sistema tenta de novo sozinho.'}</p>
+          {podeGravar && <button className="btn btn-sm" disabled={ocupado} onClick={() => void tentarKedu()}>{ocupado ? 'Tentando…' : 'Tentar de novo'}</button>}
+        </div>
+      )}
       {!d.parcelas.length ? (
         <div className="cob-vazio">
-          <p>{d.situacao === 'criando' ? 'A geração anterior não terminou. Tente de novo: o que já foi criado é aproveitado e nada é cobrado em dobro.' : podeGerar ? 'O contrato está assinado. Gere as parcelas para entregar o boleto ou o Pix à família.' : 'As parcelas são geradas depois da assinatura do contrato.'}</p>
-          <button className="btn btn-accent" disabled={ocupado || !podeGerar || !podeGravar} onClick={() => void exec(() => api.post(url), 'Cobranças geradas.')}>{ocupado ? 'Gerando…' : d.situacao === 'criando' ? 'Tentar de novo' : 'Gerar cobranças'}</button>
+          <p>{d.situacao === 'criando' ? 'A geração anterior não terminou. Tente de novo: o que já foi criado é aproveitado e nada é cobrado em dobro.' : podeGerar && semGarantia ? 'Há parcelas de meses que já venceram, e o contrato da Kedu só aceita uma por mês. Por isso, estas parcelas saem sem a garantia da Kedu.' : podeGerar ? 'O contrato está assinado. Gere as parcelas para entregar o boleto ou o Pix à família.' : 'As parcelas são geradas depois da assinatura do contrato.'}</p>
+          <button className="btn btn-accent" disabled={ocupado || !podeGerar || !podeGravar} onClick={() => void exec(() => api.post(url, { sem_garantia: semGarantia }), 'Cobranças geradas.')}>{ocupado ? 'Gerando…' : d.situacao === 'criando' ? 'Tentar de novo' : semGarantia ? 'Gerar sem garantia' : 'Gerar cobranças'}</button>
           {d.situacao === 'criando' && podeGravar && <button className="lk" style={{ marginLeft: 12 }} disabled={ocupado} onClick={() => { setErroModal(''); setCancelando(''); }}>Desistir desta geração</button>}
         </div>
       ) : (
@@ -147,7 +166,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
                   {aberta && p.pix && <button className="btn btn-sm" aria-label={`Ver Pix da parcela ${p.numero}`} onClick={() => setPix({ p, copiado: false })}>Pix</button>}
                   {aberta && <button className="btn btn-sm" aria-label={`Abrir boleto da parcela ${p.numero}`} onClick={() => void abrirBoleto(p)}>Boleto</button>}
                   {aberta && d.cartao && podeGravar && <button className="btn btn-sm" aria-label={`Cartão da parcela ${p.numero}`} disabled={ocupado} onClick={() => void abrirCartao(p)}>Cartão</button>}
-                  {(aberta || (!r && !k && p.status === 'AWAITING_GENERATION')) && podeReceber && <button className="lk" aria-label={`Parcela ${p.numero} recebida na escola`} disabled={ocupado} onClick={() => { setErroModal(''); setEscola({ p, forma: '', data: hojeCuiaba(), comprovante: '', observacao: '', encargos: false, atualizado: null, aviso: '' }); }}>Recebido na escola</button>}
+                  {(aberta || (!r && !k && p.status === 'AWAITING_GENERATION')) && podeReceber && <button className="lk" aria-label={`Parcela ${p.numero} recebida na escola`} disabled={ocupado} onClick={() => { setErroModal(''); setEscola({ p, forma: '', data: hojeCuiaba(), comprovante: '', observacao: '', opcao: 'original', original: p.valor, comDesconto: null, atualizado: null, aviso: '' }); }}>Recebido na escola</button>}
                   {aberta && podeReceber && <button className="lk" aria-label={`Comprovante da parcela ${p.numero}`} disabled={ocupado} onClick={() => setEnviando(p)}>Tem comprovante</button>}
                   {k && <button className="btn btn-sm" aria-label={`Ver comprovante da parcela ${p.numero}`} onClick={() => setVendo(p.id)}>{k.validacao === 'problema' || k.validacao === 'atrasada' ? 'Verificar' : 'Comprovante'}</button>}
                   {r && <button className="btn btn-sm" aria-label={`Recebimento da parcela ${p.numero}`} onClick={() => { setErroModal(''); setRec({ p, motivo: null }); }}>{r.validacao === 'problema' || r.validacao === 'atrasada' ? 'Verificar' : 'Detalhes'}</button>}
@@ -158,6 +177,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
         </ul>
       )}
       {d.parcelas.some((p) => ABERTAS.includes(p.status) && !p.recebimento && !p.comprovante) && <p className="cob-dica">Senha do boleto: os 5 primeiros números do CPF do responsável.{d.parcelas.some((p) => ABERTAS.includes(p.status) && !p.pix && !p.recebimento && !p.comprovante) && (d.parcelas.some((p) => ABERTAS.includes(p.status) && p.pix) ? ' Algumas parcelas estão sem Pix: a Kedu não enviou o código delas.' : ' O Pix ainda não foi enviado pela Kedu; quando chegar, o botão "Pix" aparece em cada parcela.')}</p>}
+      {(() => { const p = d.parcelas.find((x) => x.desconto > 0 && ABERTAS.includes(x.status)); return p && <p className="cob-dica">O desconto de {brl(p.desconto)} vale até o vencimento. Depois, a parcela volta a {brl(p.integral)}, com multa e juros.</p>; })()}
       {d.parcelas.length > 3 && <button className="lk" aria-expanded={todas} onClick={() => setTodas(!todas)}>{todas ? 'Mostrar só as primeiras' : `Ver as ${d.parcelas.length} parcelas (${pagas} paga${pagas === 1 ? '' : 's'})`}</button>}
       {enviando && <EnviarComprovante<DadosCobranca> matriculaId={matriculaId} cobrancaId={enviando.id} numero={enviando.numero} onFechar={() => setEnviando(null)} onFeito={(n) => { const k = n.parcelas.find((x) => x.id === enviando.id)?.comprovante; aplicar(n); setEnviando(null); mudou.current(); if (k?.validacao === 'atrasada') flash.info('Comprovante guardado, mas o prazo do banco já passou: verifique presencialmente antes de considerar pago.'); else flash.ok(`Baixa provisória registrada. A Kedu tem até ${dia(k?.prazo || null)} para confirmar.`); }} />}
       {(() => { const p = d.parcelas.find((x) => x.id === vendo); return p?.comprovante && <VerComprovante<DadosCobranca> key={`${p.comprovante.id}-${p.comprovante.validacao}`} matriculaId={matriculaId} numero={p.numero} c={p.comprovante} podeConferir={podeReceber} onFechar={() => setVendo(null)} onFeito={(n, confere) => { aplicar(n); setVendo(null); mudou.current(); flash.ok(confere ? 'Verificação registrada. A Kedu ganhou mais 2 dias úteis.' : 'Comprovante recusado. A parcela voltou a ficar em aberto.'); }} />; })()}
@@ -184,11 +204,13 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
         <Modal title="Cancelar cobranças" onClose={() => !ocupado && setCancelando(null)} footer={<><button className="btn" disabled={ocupado} onClick={() => setCancelando(null)}>Voltar</button><button className="btn btn-danger" disabled={ocupado || cancelando.trim().length < 5} onClick={() => void exec(() => api.post(`${url}/cancelar`, { motivo: cancelando }), 'Cobranças canceladas.', true)}>{d.parcelas.length ? `Cancelar ${d.parcelas.length} parcelas` : 'Desistir da geração'}</button></>}>
           {erroModal && <Alert kind="error">{erroModal}</Alert>}
           <p>{d.parcelas.length ? 'Os boletos e o Pix já entregues à família deixam de valer. Depois você pode gerar outros.' : 'O que a Kedu já tiver criado é cancelado. Depois você pode gerar de novo.'}</p>
+          {d.parcelas.some((p) => p.garantida) && <p><b>Estas parcelas têm a garantia da Kedu.</b> Se você não gerar outras no lugar, ela pode descontar o valor do repasse da escola.</p>}
           <div className="field"><label htmlFor="cob-c1">Motivo</label><input className="input" id="cob-c1" value={cancelando} maxLength={200} onChange={(e) => setCancelando(e.target.value)} /></div>
         </Modal>
       )}
       {escola && (() => {
-        const total = escola.encargos && escola.atualizado ? escola.atualizado : escola.p.valor;
+        const total = escola.opcao === 'encargos' && escola.atualizado ? escola.atualizado : escola.opcao === 'desconto' && escola.comDesconto ? escola.comDesconto : escola.original;
+        const opcoes = ([['original', escola.original, escola.comDesconto ? 'integral, sem juros e multa' : 'valor original'], ['encargos', escola.atualizado, 'com juros e multa'], ['desconto', escola.comDesconto, 'com o desconto mantido']] as const).filter(([, v]) => !!v);
         const dataRuim = !escola.data || escola.data > hojeCuiaba();
         return (
           <Modal title={`Parcela ${escola.p.numero} recebida na escola`} onClose={() => !ocupado && setEscola(null)} footer={<><button className="btn" disabled={ocupado} onClick={() => setEscola(null)}>Voltar</button><button className="btn btn-primary" disabled={ocupado || !escola.forma || dataRuim || escola.aviso.startsWith('Buscando')} onClick={() => void registrar()}>{ocupado ? 'Registrando…' : `Registrar ${brl(total)}`}</button></>}>
@@ -198,10 +220,9 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
               <div className="field"><label htmlFor="cob-c2">Forma</label><select className="input" id="cob-c2" value={escola.forma} onChange={(e) => setEscola({ ...escola, forma: e.target.value })}><option value="">Selecione…</option>{Object.entries(FORMA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
               <div className="field"><label htmlFor="cob-c4">Data do pagamento</label><input className="input" id="cob-c4" type="date" max={hojeCuiaba()} value={escola.data} onChange={(e) => setEscola({ ...escola, data: e.target.value })} /></div>
             </div>
-            {escola.atualizado && (
+            {opcoes.length > 1 && (
               <fieldset className="cob-encargos"><legend>Venceu em {dia(escola.p.vencimento)}. Quanto a família pagou?</legend>
-                <label><input type="radio" name="cob-enc" checked={!escola.encargos} onChange={() => setEscola({ ...escola, encargos: false })} /> {brl(escola.p.valor)}, valor original</label>
-                <label><input type="radio" name="cob-enc" checked={escola.encargos} onChange={() => setEscola({ ...escola, encargos: true })} /> {brl(escola.atualizado)}, com juros e multa</label>
+                {opcoes.map(([k, v, t]) => <label key={k}><input type="radio" name="cob-enc" checked={escola.opcao === k} onChange={() => setEscola({ ...escola, opcao: k })} /> {brl(v)}, {t}</label>)}
               </fieldset>
             )}
             {escola.aviso && <p className="cob-dica" role="status">{escola.aviso}</p>}

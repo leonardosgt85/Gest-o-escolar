@@ -93,6 +93,7 @@ export async function opcoesResponsaveis(alunoId) {
 }
 
 const brl = (n) => Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const semCifrao = (n) => brl(n).replace(/^R\$\s*/, ''); // o modelo já traz o R$
 
 // `mat` (opcional): matrícula com as condições contratadas; preenche série/turno e valores no contrato.
 function montarDados(aluno, resp, cfg, mat) {
@@ -116,9 +117,11 @@ function montarDados(aluno, resp, cfg, mat) {
     resp_rg_orgao: `${ou(p.rg, 12)} / ${ou(p.rg_orgao_emissor, 8)}`,
     resp_endereco: ou(endereco(p) || endereco(aluno), 40),
     resp_contato: `${ou(telefone(p), 14)} / ${ou(p.email, 24)}`,
-    valor_anuidade: valorParcela != null && parcelas ? brl(Math.round(valorParcela * parcelas * 100) / 100) : branco(12),
+    valor_anuidade: valorParcela != null && parcelas ? semCifrao(Math.round(valorParcela * parcelas * 100) / 100) : branco(12),
     parcelas: parcelas ? String(parcelas) : branco(4),
-    valor_parcela: valorParcela != null ? brl(valorParcela) : branco(10),
+    valor_parcela: valorParcela != null ? semCifrao(valorParcela) : branco(10),
+    // valor devido depois do vencimento (Cláusula 4ª, parágrafo 5º, e Cláusula 8ª)
+    valor_integral: base == null ? `R$ ${branco(10)}` : base - valorParcela > 0.004 ? `${brl(base)}. O desconto de ${brl(Math.round((base - valorParcela) * 100) / 100)} vale somente até a data do vencimento` : brl(base),
     dia_vencimento: mat?.dia_vencimento ? String(mat.dia_vencimento) : branco(4),
     horario_integral: ou(cfg.horario_termino_integral, 8),
     canal_revogacao: ou(cfg.canal_revogacao, 30),

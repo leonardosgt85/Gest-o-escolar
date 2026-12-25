@@ -4,13 +4,17 @@ import { config } from '../../config.js';
 import { HttpError } from '../../util.js';
 
 export * from './operacoes.js';
+export * from './matriculas.js';
 export { entrar } from './cliente.js';
-export { FORMAS_NA_ESCOLA, deAviso, ehEstaBaixa, faltaRegistro } from './conversor.js';
+export { FORMAS_NA_ESCOLA, chaveDaSerie, deAviso, ehEstaBaixa, faltaRegistro, nivelDaSerie, turnoDaKedu } from './conversor.js';
 
 export const ambiente = () => config.kedu.ambiente;
 export const ligada = () => !!(config.kedu.email && config.kedu.senha);
 
 export const pronta = () => ligada() && !!config.kedu.empresaId && !!config.kedu.integracaoId;
+
+/** Parcelas nascem do contrato, com a garantia da Kedu. KEDU_GARANTIA=nao volta ao plano avulso, sem garantia. */
+export const comGarantia = () => config.kedu.garantia;
 
 export function exigeConfigurada() {
   if (!ligada()) throw new HttpError(409, 'A cobrança pela Kedu não está configurada.');

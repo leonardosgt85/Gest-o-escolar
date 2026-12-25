@@ -9,6 +9,7 @@ import * as autentique from './autentique.js';
 import { precoDe, precosDoAno } from './precosService.js';
 import { chaveTxt, normTxt } from './series.js';
 import * as ficha from './fichaMedica.js';
+import { agendar as acertarNaKedu } from './keduMatriculaService.js';
 
 export const DOCS_ALUNO = [
   ['certidao', 'Certidão de nascimento'],
@@ -696,6 +697,7 @@ export async function verificarConclusao(id, usuarioId) {
     if (!ja) {
       const ass = e.assinaturas.find((a) => a.chave === 'contrato');
       await evento(db, id, 'assinatura_concluida', 'Assinatura concluída', `${ass?.signatario_nome || 'Responsável'} assinou os 3 documentos (contrato e termos)${ass?.signatario_contato ? ` · link enviado para ${ass.signatario_contato}` : ''} · ${e.driver === 'autentique' ? 'Autentique' : 'modo simulado'}.`, usuarioId);
+      acertarNaKedu(id);
     }
   }
   await acompanharFamilia(id);
@@ -735,6 +737,7 @@ export async function cancelarEnvio(id, usuarioId) {
     await trx('matricula_eventos').where({ matricula_id: id, tipo: 'assinatura_concluida' }).del();
     await evento(trx, id, 'assinatura_cancelada', 'Envio para assinatura cancelado', falhas.length ? 'Atenção: não foi possível apagar todos os documentos no Autentique; confira no painel deles.' : null, usuarioId);
   });
+  acertarNaKedu(id);
 }
 
 // Somente no modo simulado (desenvolvimento): imita o retorno do Autentique.
@@ -780,6 +783,7 @@ export async function anexarAssinado(id, chave, arquivoNome, buffer, usuarioId) 
     await trx('assinaturas').insert({ matricula_id: id, chave, provedor: 'manual', status: 'assinado', assinado_em: agora() });
     await trx('matriculas').where({ id }).update({ conferido_em: null, conferido_por: null, updated_at: agora() });
   });
+  acertarNaKedu(id);
 }
 
 export async function conferirManual(id, ok, usuarioId) {
@@ -791,6 +795,7 @@ export async function conferirManual(id, ok, usuarioId) {
     await trx('matricula_eventos').where({ matricula_id: id, tipo: 'assinatura_manual_conferida' }).del();
     if (ok) await evento(trx, id, 'assinatura_manual_conferida', 'Assinatura manual conferida', 'Digitalização anexada e conferida pela secretaria.', usuarioId);
   });
+  acertarNaKedu(id);
 }
 
 /* ---------- efetivação ---------- */
@@ -842,4 +847,5 @@ export async function efetivar(id, usuarioId) {
       await trx('alunos').where({ id: al.id }).update({ matricula: `${e.matricula.ano}${String(al.id).padStart(6, '0')}` });
     }
   });
+  acertarNaKedu(id);
 }

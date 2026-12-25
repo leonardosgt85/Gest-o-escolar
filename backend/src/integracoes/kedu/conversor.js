@@ -1,5 +1,6 @@
 // Tradução entre os dados do sistema e os da Kedu. Sem acesso a banco nem à rede.
 import { soDigitos } from '../../util.js';
+import { chaveTxt, etapaChave } from '../../services/series.js';
 
 const meiaNoiteBrasilia = (iso) => `${iso}T03:00:00.000Z`;
 // A Kedu recusa hífen no nome do responsável (no do aluno aceita): sinais viram espaço só no envio; cadastro e contrato não mudam.
@@ -16,17 +17,36 @@ export const paraResponsavel = (p) => ({
 // Do aluno vai só o nome: é o que a cobrança precisa.
 export const paraDependente = (aluno, responsavelRef) => ({ name: aluno.nome_completo, financialOwnerRefIds: [responsavelRef] });
 
+// O desconto vai à parte, com data limite no vencimento: quem atrasa deve o valor integral.
 export const paraParcelas = (parcelas) => parcelas.map((p) => ({
-  dueDate: meiaNoiteBrasilia(p.vencimento), value: p.valor, description: `Parcela ${p.numero}/${parcelas.length}`,
+  dueDate: meiaNoiteBrasilia(p.vencimento), value: p.valor, ...(p.desconto > 0 ? { discount: p.desconto, discountUntil: meiaNoiteBrasilia(p.vencimento) } : {}), description: `Parcela ${p.numero}/${parcelas.length}`,
 }));
 
-export const paraBaixa = ({ ref, valor, data, forma, nota }) => ({
-  refId: ref, paidValue: valor, paymentDate: meiaNoiteBrasilia(data), paymentType: FORMAS_NA_ESCOLA[forma], notes: nota,
+export const paraBaixa = ({ ref, valor, desconto, data, forma, nota }) => ({
+  refId: ref, paidValue: valor, ...(desconto > 0 ? { discountValue: desconto } : {}), paymentDate: meiaNoiteBrasilia(data), paymentType: FORMAS_NA_ESCOLA[forma], notes: nota,
 });
+
+/* ---------- matrícula e contrato ---------- */
+export const NIVEIS = { infantil: 'INFANTIL', fund1: 'FUNDAMENTAL_I', fund2: 'FUNDAMENTAL_II', medio: 'MEDIO' };
+export const turnoDaKedu = (turno) => ({ matutino: 'MANHA', vespertino: 'TARDE', integral: 'INTEGRAL' }[chaveTxt(turno)] || 'UNDEFINED');
+/** Reconhece a mesma série escrita de outro jeito ("6º ANO" = "6º Ano - Fundamental II"). No Infantil vale o nome. */
+export const chaveDaSerie = (nome, nivel) => (nivel !== 'INFANTIL' && /\d+/.exec(nome || '')?.[0]) || chaveTxt(nome);
+export const nivelDaSerie = (serie) => NIVEIS[etapaChave(serie)] || null;
+
+export const paraContrato = ({ id, matricula, responsavel, dependente, termos }) => ({
+  ...(id ? { id } : {}), enrollmentId: matricula, financialOwnerId: responsavel, dependentId: dependente, type: 'REGULAR', manualContract: true,
+  installmentQuantity: termos.vencimentos.length, installmentValue: termos.valor, totalInstallmentValue: Math.round(termos.valor * termos.vencimentos.length * 100) / 100,
+  installmentsMaturity: Number(termos.vencimentos[0].slice(8)), remainingInstallmentsMaturity: termos.dia, startDateInstallment: meiaNoiteBrasilia(termos.vencimentos[0]), lastDayInstallment: meiaNoiteBrasilia(termos.vencimentos.at(-1)),
+  ...(termos.desconto > 0 ? { useDueDateAsDiscountLimitDate: true, punctualityDiscount: termos.desconto, punctualityDiscountIsPercentage: false } : { punctualityDiscount: 0, punctualityDiscountIsPercentage: false }),
+  generateDigitalAcceptance: false, generateEnrollmentPaymentPlan: false, sendNotification: false, sendEmail: false,
+});
+
+// parcela avulsa traz o desconto em `discount`; a que nasce do contrato pode trazer como desconto de pontualidade
+const descontoDe = (b) => (Number(b.discount) > 0 ? Number(b.discount) : Math.round((b.punctualDiscounts || []).reduce((s, x) => s + (x.isPercentage ? (Number(b.value) * Number(x.value)) / 100 : Number(x.value)), 0) * 100) / 100);
 
 /** Cobrança da Kedu → parcela do sistema. `origem` é a 1ª via: as 2ªs vias apontam para ela. */
 export const deCobranca = (b) => ({
-  codigo: b.id, origem: b.firstBillingId || b.id, ref: b.refId, vencimento: soData(b.dueDate), valor: Number(b.value), status: b.billingStatus || 'PENDING',
+  codigo: b.id, origem: b.firstBillingId || b.id, ref: b.refId, vencimento: soData(b.dueDate), valor: Number(b.value), desconto: descontoDe(b), garantida: b.isGuaranteed === true, status: b.billingStatus || 'PENDING',
   linha_digitavel: b.digitableLine, pix: b.pixCode, valor_pago: b.amountPaid == null ? null : Number(b.amountPaid), pago_em: soData(b.paymentDate), forma: b.paymentType, manual: b.isManualPayment === true,
 });
 

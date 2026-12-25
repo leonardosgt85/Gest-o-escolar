@@ -125,7 +125,10 @@ export async function consultar(comprovanteId, usuarioId) {
 /* ---------- controle e rotina ---------- */
 export const controle = () => db('comprovantes_pagamento as x').join('cobrancas as c', 'c.id', 'x.cobranca_id').join('cobranca_planos as p', 'p.id', 'c.plano_id').join('matriculas as m', 'm.id', 'p.matricula_id').join('alunos as a', 'a.id', 'm.aluno_id').leftJoin('usuarios as u', 'u.id', 'x.criado_por').whereNot({ 'x.situacao': 'recusado' });
 export const foraDoPrazo = (q) => q.whereNot({ 'x.situacao': 'validado' }).where((w) => w.where({ 'x.situacao': 'verificar' }).orWhere('x.prazo', '<', hoje()));
-export const camposControle = () => [...SEM_ARQUIVO.map((k) => `x.${k}`), 'c.numero', 'c.valor', 'm.id as matricula_id', 'm.ano', 'a.nome_completo as aluno', 'u.nome_completo as por'];
+/** O que a Kedu recebeu; enquanto ela não confirma, o valor da parcela na data do pagamento. */
+export const valorPago = (x) => (x.status_cobranca === 'PAID' && x.valor_pago != null ? Number(x.valor_pago) : cob.valorNoDia({ valor: x.integral, desconto: x.desconto, vencimento: x.vencimento }, x.data));
+export const CAMPOS_VALOR = ['x.data', 'c.valor as integral', 'c.desconto', 'c.vencimento', 'c.valor_pago', 'c.status as status_cobranca'];
+export const camposControle = () => [...SEM_ARQUIVO.map((k) => `x.${k}`), 'c.numero', ...CAMPOS_VALOR, 'm.id as matricula_id', 'm.ano', 'a.nome_completo as aluno', 'u.nome_completo as por'];
 
 /** Sem o aviso da Kedu, a rotina consulta os boletos com comprovante a cada 30 minutos. */
 export async function consultarPendentes(ambiente) {

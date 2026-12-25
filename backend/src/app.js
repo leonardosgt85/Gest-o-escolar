@@ -14,6 +14,7 @@ import pessoasRoutes from './routes/pessoas.js';
 import alunosRoutes from './routes/alunos.js';
 import configuracoesRoutes from './routes/configuracoes.js';
 import cuponsRoutes from './routes/cupons.js';
+import dashboardRoutes from './routes/dashboard.js';
 import recebimentosRoutes from './routes/recebimentos.js';
 import portalRoutes from './routes/portal.js';
 import preCadastrosRoutes, { publico as preCadastroPublico } from './routes/preCadastros.js';
@@ -73,6 +74,7 @@ export function createApp() {
   app.use('/api/configuracoes', requireAuth, configuracoesRoutes);
   app.use('/api/recebimentos', requireAuth, recebimentosRoutes);
   app.use('/api/cupons', requireAuth, cuponsRoutes);
+  app.use('/api/dashboard', requireAuth, dashboardRoutes);
   app.use('/api/pre-cadastros', requireAuth, preCadastrosRoutes);
   app.use('/api/pre-cadastro', preCadastroPublico); // público: o token do link é a credencial
   app.use('/api/portal', portalRoutes); // público: o token do link é a credencial

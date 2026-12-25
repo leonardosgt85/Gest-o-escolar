@@ -3,7 +3,7 @@ import { config } from '../../config.js';
 import { executar } from './cliente.js';
 import { dePlano, paraBaixa, paraDependente, paraParcelas, paraResponsavel } from './conversor.js';
 
-const PLANO = 'refId billings { id refId value dueDate billingStatus amountPaid paymentDate paymentType digitableLine pixCode firstBillingId isManualPayment }';
+const PLANO = 'refId billings { id refId value discount dueDate billingStatus amountPaid paymentDate paymentType digitableLine pixCode firstBillingId isManualPayment isGuaranteed punctualDiscounts { value isPercentage } }';
 const daEscola = () => ({ companyId: { eq: config.kedu.empresaId }, deleted: { eq: false } });
 
 /* ---------- cadastros ---------- */
@@ -18,6 +18,14 @@ export async function incluirResponsavel(pessoa) {
 export async function incluirDependente(aluno, responsavelRef) {
   const d = await executar('mutation($d: AddDependentDataInput!) { addDependent(data: $d) { id } }', { d: { ...paraDependente(aluno, responsavelRef), companyId: config.kedu.empresaId } });
   return d.addDependent.id;
+}
+/** Acrescenta o responsável ao aluno, sem tirar os que já estão lá. Os campos que não são enviados não mudam. */
+export async function ligarResponsavel(dependenteRef, responsavelRef) {
+  const d = await executar('query($r: UUID!) { dependents(take: 1, where: { refId: { eq: $r } }) { items { name financialOwners { refId } } } }', { r: dependenteRef });
+  const aluno = d.dependents?.items?.[0];
+  const atuais = (aluno?.financialOwners || []).map((x) => x.refId);
+  if (!aluno || atuais.includes(responsavelRef)) return;
+  await executar('mutation($d: UpdateDependentDataInput!) { updateDependent(data: $d) }', { d: { refId: dependenteRef, name: aluno.name, financialOwnerRefIds: [...atuais, responsavelRef] } });
 }
 
 /* ---------- plano de pagamento ---------- */
@@ -45,6 +53,13 @@ export const baixaManual = async (dados) => (await executar('mutation($d: Manual
 export const desfazerBaixa = async (ref, nota) => (await executar('mutation($d: UndoManualPaymentDataInput!) { undoManualPayment(data: $d) }', { d: { refId: ref, notes: nota } })).undoManualPayment === true;
 /** Valor da cobrança com juros, multa e descontos na data informada. */
 export const valorAtualizado = async (ref, data) => Number((await executar('query($d: GetBillingDataInput!, $r: DateTime) { billing(data: $d) { updatedValue(referenceDate: $r) } }', { d: { refId: ref }, r: `${data}T03:00:00.000Z` })).billing?.updatedValue);
+/** Parcelas vencidas e não pagas de um responsável, de todos os alunos dele. */
+export async function vencidasDoResponsavel(cpf, hoje) {
+  const d = await executar('query($w: BillingFilterInput, $o: [BillingSortInput!]) { billings(take: 100, where: $w, order: $o) { items { refId value dueDate paymentPlan { dependent { name } } } } }', {
+    w: { financialOwner: { cpf: { eq: cpf } }, paymentPlan: { companyId: { eq: config.kedu.empresaId } }, deleted: { eq: false }, billingStatus: { in: ['PENDING', 'OVERDUE', 'EXPIRED'] }, dueDate: { lt: `${hoje}T03:00:00.000Z` } }, o: [{ dueDate: 'ASC' }],
+  });
+  return (d.billings?.items || []).map((b) => ({ ref: b.refId, valor: Number(b.value), vencimento: String(b.dueDate).slice(0, 10), aluno: b.paymentPlan?.dependent?.name || null }));
+}
 export const enderecoBoleto = async (ref) => (await executar('query($d: GetBillingDataInput!) { billingDocumentUrl(data: $d) }', { d: { refId: ref } })).billingDocumentUrl;
 
 /* ---------- cartão (link de pagamento) ---------- */

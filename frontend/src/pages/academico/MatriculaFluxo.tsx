@@ -9,6 +9,7 @@ import {
   CANAIS, NOMES_DOC, ORIGENS, SERIES, STATUS_ASSINATURA, TURNOS, baixar, brl, enviarArquivo, enviarPdf, quando, valorFinal, type Estado,
 } from '../../lib/matriculas';
 import Cobrancas from '../../components/Cobrancas';
+import DebitosResponsavel from '../../components/DebitosResponsavel';
 import FichaMedicaForm from '../../components/FichaMedicaForm';
 import ConferenciaFinal from './ConferenciaFinal';
 import './matriculas.css';
@@ -610,6 +611,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
           <div className="cap">{efetivada ? 'Concluído' : `Passo ${passo} de 5`}</div>
           <h2>{efetivada ? 'Matrícula efetivada' : TITULOS[passo - 1]}</h2>
           <p>{efetivada ? (m.tipo === 'nova' ? 'A matrícula' : 'A rematrícula') + ' foi concluída com sucesso.' : historias[passo - 1]}</p>
+          {!efetivada && m.responsavel_chave && <DebitosResponsavel matriculaId={m.id} responsavel={m.responsavel_chave} />}
         </div>
         <div className="flow-body">{efetivada ? sucesso : corpos[passo - 1]}</div>
         {!efetivada && (

@@ -48,6 +48,7 @@ export const config = {
     integracaoId: Number(process.env.KEDU_INTEGRACAO_ID) || 0,
     centroCustoId: Number(process.env.KEDU_CENTRO_CUSTO_ID) || 0,
     cartao: !/^(nao|não|false|0)$/i.test((process.env.KEDU_CARTAO || '').trim()), // KEDU_CARTAO=nao esconde o cartão da família
+    garantia: !/^(nao|não|false|0)$/i.test((process.env.KEDU_GARANTIA || '').trim()), // KEDU_GARANTIA=nao gera as parcelas sem contrato na Kedu
     avisoToken: process.env.KEDU_AVISO_TOKEN || '',
     // No sandbox só saem dados fictícios: responsáveis com e-mail @teste.invalid ou desta lista (separada por vírgula).
     emailsPermitidos: (process.env.KEDU_EMAILS_PERMITIDOS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
