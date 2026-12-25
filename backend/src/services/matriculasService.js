@@ -103,11 +103,12 @@ export async function historicoDoAluno(alunoId) {
   };
 }
 
-// Sem matrícula anterior: aluno com nº de matrícula (importado do sistema antigo) ou cadastrado antes da abertura do ano é "rematrícula";
-// aluno novo (sem nº de matrícula) é "nova".
+// Sem matrícula anterior: aluno com nº de matrícula ou trazido do sistema antigo antes da abertura do ano é "rematrícula";
+// aluno cadastrado aqui por alguém da escola, que nunca se matriculou, é "nova".
 export const TIPOS_MATRICULA = ['nova', 'rematricula', 'retorno'];
 export function tipoSemAnterior(aluno, letivo) {
   if (String(aluno.matricula ?? '').trim()) return 'rematricula';
+  if (aluno.created_by) return 'nova'; // a carga do sistema antigo não tem autor
   const cad = aluno.created_at ? new Date(aluno.created_at) : null;
   const ab = letivo?.abertura ? new Date(letivo.abertura) : null;
   return cad && ab && cad < ab ? 'rematricula' : 'nova';
