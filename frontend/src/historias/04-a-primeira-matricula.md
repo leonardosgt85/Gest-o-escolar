@@ -18,7 +18,7 @@ O caminho é **Secretaria › Alunos**. O aluno já precisa estar cadastrado, co
    Confira o tipo: **Nova**, **Rematrícula** ou **Retorno**. Escolha a série e o turno e registre como a família confirmou. Turno apagado significa que não há turma nele para essa série. Clique em **Continuar**.
    ![Pré-matrícula com 6º ano, turno matutino e confirmação presencial](/historias/cap4/2-pre-matricula.jpg)
 3. Defina quem assina e as condições
-   Marque o responsável que vai assinar. O valor da parcela vem da turma. Se houver desconto, informe a porcentagem e o motivo: a parcela e a anuidade são recalculadas na hora.
+   Marque o responsável que vai assinar. O valor da parcela vem da turma. Se houver desconto, informe a porcentagem e o motivo: a parcela e a anuidade são recalculadas na hora. Se aparecer um aviso amarelo de **parcelas vencidas**, o responsável tem débitos na Kedu: fale com a direção antes de seguir.
    ![Mãe escolhida como responsável e desconto de 5 por cento](/historias/cap4/3-condicoes.jpg)
 4. Anexe os documentos
    Os seis documentos são obrigatórios. Clique em **Anexar** em cada um e escolha o PDF ou a foto, de até 10 MB. O botão **Continuar** só libera quando todos estiverem resolvidos.
@@ -36,7 +36,7 @@ O caminho é **Secretaria › Alunos**. O aluno já precisa estar cadastrado, co
    O responsável assina no próprio celular, e a tela se atualiza sozinha. Se demorar, clique em **Consultar status**. Quando os três aparecerem como **Assinado**, clique em **Continuar**.
    ![Os três documentos com a situação Assinado](/historias/cap4/7-assinado.jpg)
 9. Gere a cobrança
-   No passo **Efetivação**, clique em **Gerar cobranças**. O sistema cria as parcelas do ano.
+   No passo **Efetivação**, clique em **Gerar cobranças**. O sistema cria as parcelas do ano a partir do contrato assinado, que já foi enviado sozinho para a Kedu. O selo **Matrícula na Kedu** mostra que deu certo.
    ![Botões Reconferir e Gerar cobranças marcados no passo Efetivação](/historias/cap4/7b-cobrar.jpg)
 10. Entregue a primeira parcela à família
    Na linha **1/12**, escolha **Pix**, **Boleto** ou **Cartão**, conforme a família preferir. Quando o pagamento cair, a confirmação chega sozinha. Se a família pagou no balcão, use **Recebido na escola**.
@@ -77,6 +77,14 @@ Pode parar. Cada passo fica gravado. Para retomar, abra o aluno de novo e clique
 
 Clique em **Dispensar**, ao lado do documento. Escreva o motivo, digite a **sua senha** do sistema e confirme. A matrícula segue sem ele, e o motivo fica na linha do tempo com o seu nome. Quando o documento chegar, clique em **Anexar**: a dispensa deixa de valer sozinha.
 
+## O aluno entrou no meio do ano
+
+Se a tela avisar que há meses já vencidos, o botão muda para **Gerar sem garantia**. É que o contrato da Kedu só aceita uma parcela por mês, e as atrasadas não cabem. As parcelas saem normalmente, mas a Kedu não garante o pagamento delas à escola. Confirme com a direção antes de clicar.
+
+## Apareceu "Matrícula na Kedu" com um erro
+
+O contrato ou o cadastro não foi aceito. Leia o motivo, corrija o que ele pede e clique em **Tentar de novo**. Se a tela disser que o sistema tenta de novo sozinho, é só esperar alguns minutos.
+
 ## O e-mail do responsável está errado
 
 Nos passos 2 e 4, use o botão **Adicionar e-mail** ou **Alterar e-mail**, ao lado do responsável. Se já tiver enviado, use antes **Cancelar envio**.
@@ -98,6 +106,8 @@ No passo da assinatura, clique em **Usar assinatura manual**. Imprima os documen
 - Dispense documento só em último caso. Quem confirma com a senha responde pela dispensa.
 - Confira série, turno, responsável e desconto **antes** de enviar para assinatura, porque tudo isso vai escrito no contrato.
 - Use **Recebido na escola** só depois de o dinheiro estar na escola. O pagamento fica salvo na hora e já libera a matrícula. O selo ao lado da parcela diz se a Kedu já validou: verde é **Validada na Kedu**; amarelo é **Kedu ainda não validou**, e o sistema continua tentando sozinho. Vermelho pede atenção: abra **Secretaria › Baixas na Kedu**, leia o motivo e use **Tentar de novo**.
+- Recebeu na escola uma parcela **vencida**? A janela pergunta quanto a família pagou: integral, com juros e multa ou com o desconto mantido. Escolha o que entrou de verdade. Abrir mão de juros ou manter o desconto é decisão da direção.
+- O **desconto vale até o vencimento**. Depois, a parcela volta ao valor integral, com multa e juros. Avise a família na matrícula, para não virar surpresa.
 - Pix, boleto e cartão se confirmam sozinhos; o boleto pode levar até 2 dias úteis.
 - A família mandou o comprovante do boleto? Use **Tem comprovante** na parcela (ou ela mesma envia pelo link). A parcela vale como paga provisoriamente enquanto a Kedu confirma. Passou de 2 dias úteis sem confirmar: chame a família, verifique presencialmente e registre o resultado em **Secretaria › Baixas na Kedu**. Quem já pagou na escola não deve pagar o boleto.
 - A senha para abrir o boleto são os 5 primeiros números do CPF do responsável.

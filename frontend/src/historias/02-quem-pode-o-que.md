@@ -27,6 +27,8 @@ O perfil é um conjunto de permissões. Em vez de configurar pessoa por pessoa, 
 - **Sim ou Não**: libera ou nega uma ação específica, como excluir aluno.
 - **Apenas Adiciona**: cadastra aluno novo, mas não muda os que já existem. **Adiciona e Altera** faz os dois.
 
+**Quem registra pagamento na escola:** a permissão **Cobranças: registrar e cancelar parcela recebida na escola** libera os botões **Recebido na escola** e **Tem comprovante**. Marque **Sim** só para quem lida com dinheiro, porque o registro libera a matrícula na hora e fica com o nome de quem fez.
+
 **Horários de acesso:** na outra aba do perfil, a direção pode limitar os dias e as horas de uso, no horário de Cuiabá. Em branco, o acesso fica liberado o dia todo. O limite não vale para administradores.
 
 **Precisa de um perfil parecido com outro?** Selecione o perfil e clique em **Duplicar Permissão**. Depois mude o nome e ajuste só o que for diferente.

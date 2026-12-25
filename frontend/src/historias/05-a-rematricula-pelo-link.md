@@ -34,7 +34,7 @@ Conheça estas telas, porque é sobre elas que a família vai perguntar ao telef
    Chegam **três links** no e-mail, um para cada documento. É preciso assinar os três. A página mostra para qual e-mail foram e quantos faltam.
    ![Aviso dos três links, com o e-mail de destino marcado](/historias/cap5/6-assinatura.jpg)
 4. Paga a primeira parcela
-   Com tudo assinado, a mãe toca em **Gerar pagamento** e escolhe **Pix**, **Boleto** ou **Cartão de crédito**. As opções disponíveis aparecem na tela.
+   Com tudo assinado, a mãe toca em **Gerar pagamento** e escolhe **Pix**, **Boleto** ou **Cartão de crédito**. As opções disponíveis aparecem na tela. Se houver desconto, a página avisa que ele vale até o vencimento.
    ![Formas de pagamento marcadas e o QR Code do Pix](/historias/cap5/7-pagamento.jpg)
 
 ## Enquanto isso, na secretaria
@@ -48,11 +48,21 @@ Conheça estas telas, porque é sobre elas que a família vai perguntar ao telef
    Quando o pagamento cair, a primeira parcela fica verde sozinha. Clique em **Efetivar matrícula 2027**, leia a conferência final e confirme.
    ![Passo Efetivação, com o histórico para reconferir e a parcela aguardando pagamento](/historias/cap5/9-efetivar.jpg)
 
-> Rematrícula feita, e a mãe nem precisou sair do trabalho.
+> Rematrícula feita, e a mãe nem precisou sair do trabalho. No capítulo 6, veja como a Tayane acompanha todas de uma vez.
 
 ## A família diz que não recebeu o e-mail
 
 Peça para olhar o spam e o lixo eletrônico. Se não estiver lá, abra a matrícula e, no passo **Documentos**, confira o e-mail do último envio. Use **Enviar link por e-mail** de novo ou **Copiar link** para mandar pelo WhatsApp.
+
+## A família pagou o boleto e a página não mudou
+
+O banco pode levar até 2 dias úteis. Enquanto isso, a mãe pode adiantar: no mesmo link, em **Boleto**, há a pergunta **Já pagou o boleto?**. Ela informa a data, escolhe a foto ou o PDF e toca em **Enviar comprovante**. A matrícula já pode ser conferida e efetivada, e a Kedu confirma depois. Passados os 2 dias úteis sem confirmação, a escola verifica pessoalmente, como no capítulo 6.
+
+Oriente a família a **não pagar de novo**.
+
+## O botão Gerar pagamento não funcionou para a família
+
+Acontece quando há meses já vencidos ou algum acerto a fazer com a Kedu. A família não consegue resolver sozinha: abra a matrícula, vá ao passo **Efetivação** e gere as cobranças por lá.
 
 ## Faltou um dos três links de assinatura
 

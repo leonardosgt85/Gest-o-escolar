@@ -55,4 +55,5 @@ Ele só aparece quando o ano digitado ainda não existe. Se o quadro mostrar "Ma
 
 - Quem libera a matrícula é a caixa **Matrícula aberta**. As datas são informativas: chegou o encerramento, desmarque a caixa e salve.
 - Confira os valores **antes** de começar. O valor da turma fica gravado em cada matrícula, e mudar a turma depois não altera quem já contratou.
+- O **dia do vencimento** e o **número de parcelas** precisam estar liberados para a escola na Kedu, que emite os boletos. Combine com ela antes de abrir a matrícula. Se não estiverem, a tela de cobranças avisa quais dias ou quantidades ela aceita.
 - A lei pede que valores e vagas sejam divulgados 45 dias antes do fim da matrícula.
