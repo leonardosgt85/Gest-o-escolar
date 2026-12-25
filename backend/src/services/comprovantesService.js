@@ -105,7 +105,7 @@ export async function conferir(id, comprovanteId, { confere, observacao }, usuar
       if (x.situacao === 'verificar') throw new HttpError(409, 'A cobrança não está em aberto na Kedu. Resolva com a Kedu ou marque que não foi pago.');
       const prazo = somaDiasUteis(hoje(), PRAZO_DIAS_UTEIS);
       await trx('comprovantes_pagamento').where({ id: x.id }).update({ ...feito, prazo });
-      await evento(trx, id, 'comprovante_conferido', `Comprovante da parcela ${x.numero} verificado na escola`, `${texto} Novo prazo para a Kedu: ${br(prazo)}.`.slice(0, 300), usuarioId);
+      await evento(trx, id, 'comprovante_conferido', `Comprovante da parcela ${x.numero} verificado na escola`, `${texto}${/[.!?]$/.test(texto) || !texto ? '' : '.'} Novo prazo para a Kedu: ${br(prazo)}.`.slice(0, 300), usuarioId);
       return;
     }
     await trx('comprovantes_pagamento').where({ id: x.id }).update({ ...feito, situacao: 'recusado' });

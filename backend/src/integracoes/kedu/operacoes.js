@@ -100,6 +100,15 @@ export async function regrasDoContrato() {
 /** Juros, multa e cartão são definidos na escola, dentro da Kedu. */
 export const regrasDaEscola = async () => (await executar('query { companies(take: 20) { items { id interestValue fineValue paymentLink { maxParcels maxExpirationDays tax chargeMethodTypes } } } }')).companies;
 
+let cartaoVisto = null; // muda raramente: guarda por alguns minutos
+/** A escola tem o link de cartão habilitado na Kedu? Sem isso, o botão só daria erro. Se a Kedu não responder logo, vale o último resultado. */
+export async function cartaoLiberado() {
+  if (!config.kedu.cartao) return false;
+  if (cartaoVisto && Date.now() - cartaoVisto.em < 10 * 60_000) return cartaoVisto.sim;
+  const consulta = regrasDaEscola().then((r) => { cartaoVisto = { em: Date.now(), sim: !!r?.items?.find((c) => c.id === config.kedu.empresaId)?.paymentLink?.chargeMethodTypes?.length }; return cartaoVisto.sim; }).catch(() => cartaoVisto?.sim ?? false);
+  return Promise.race([consulta, new Promise((ok) => { setTimeout(() => ok(cartaoVisto?.sim ?? false), 3000).unref(); })]);
+}
+
 /* ---------- avisos (webhook v2) ---------- */
 const EVENTOS = ['BILLING_STATUS_CHANGED', 'BILLING_PAYMENT', 'BILLING_MANUAL_PAYMENT', 'BILLING_UNDO_MANUAL_PAYMENT', 'BILLING_REFUND', 'BILLING_CANCEL', 'BILLING_REISSUE', 'BILLING_UPDATE', 'BILLING_UNDER_NEGOTIATION', 'BILLING_NEGOTIATION_COMPLETED', 'BILLING_UNDO_AGREEMENT', 'PAYMENT_LINK_PAID'];
 export const avisosCadastrados = async () => ((await executar('query { webHooksV2(take: 50) { items { url active deleted eventTypes } } }')).webHooksV2?.items || []).filter((x) => !x.deleted).map((x) => ({ url: x.url, ativo: x.active, eventos: x.eventTypes }));

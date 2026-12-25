@@ -83,7 +83,7 @@ export async function listar(id) {
   return {
     ligada: kedu.ligada(),
     ambiente: kedu.ambiente(),
-    cartao: config.kedu.cartao,
+    cartao: await kedu.cartaoLiberado(),
     situacao: p?.status || null,
     sincronizado_em: p?.sincronizado_em || null,
     kedu: await naKedu.resumo(id, p),
@@ -306,7 +306,7 @@ export async function boleto(id, cobrancaId) {
 // O recebimento é salvo primeiro; a baixa na Kedu é enviada quando ela aceitar. Nenhuma falha lá apaga o que foi registrado aqui.
 const ESPERAR = ['AWAITING_REGISTRATION', 'AWAITING_GENERATION'];
 const ACEITAM_BAIXA = ['PENDING', 'OVERDUE', 'EXPIRED'];
-const ESPERA_REGISTRO_MIN = 15;
+const ESPERA_REGISTRO_MIN = 10;
 const INTERVALOS_MIN = [1, 5, 15, 30, 60]; // entre falhas temporárias; o último se repete
 const MAX_FALHAS = 10;
 const ALERTA_HORAS = 3; // sem validação da Kedu depois disso: alerta para todos
@@ -443,7 +443,7 @@ export async function recebidoNaEscola(id, cobrancaId, b, usuarioId) {
       await evento(trx, id, 'recebido_escola', `Parcela ${c.numero} recebida na escola`, [`${brl(valor)} em ${data.split('-').reverse().join('/')}, ${NOME_FORMA[b.forma]}`, comprovante && `comprovante ${comprovante}`, observacao].filter(Boolean).join('. ').slice(0, 300), usuarioId);
       if (c.numero === 1) {
         await trx('matriculas').where({ id }).update({ parcela1_confirmada_em: new Date(), parcela1_confirmada_por: usuarioId, updated_at: new Date() });
-        await evento(trx, id, 'parcela_confirmada', '1ª parcela recebida na escola', brl(valor), usuarioId);
+        await evento(trx, id, 'parcela_confirmada', '1ª parcela confirmada', 'Paga na escola. A matrícula já pode ser efetivada.', usuarioId);
       }
     });
     await encerrarCartoes(plano.id, (q) => q.where({ id: c.id }));
@@ -550,7 +550,7 @@ export async function paraFamilia(id) {
   const analise = !!comprovante && comprovante.situacao !== 'validado';
   const recebida = !!c && !!(await recebimentoVivo(c.id));
   return {
-    teste: kedu.ambiente() !== 'producao', cartao: config.kedu.cartao,
+    teste: kedu.ambiente() !== 'producao', cartao: await kedu.cartaoLiberado(),
     parcela: c ? { valor: valorNoDia(c), integral: Number(c.valor), desconto: Number(c.desconto), vencimento: c.segunda_via || c.vencimento, recebida, comprovante: analise ? { data: comprovante.data, prazo: comprovante.prazo, verificar: !comp.valeProvisorio(comprovante) } : null, aberta: !recebida && !comprovante && ABERTAS.includes(c.status), registrando: c.status === 'AWAITING_REGISTRATION', pix: recebida || comprovante ? null : c.pix, linha_digitavel: recebida || comprovante ? null : c.linha_digitavel } : null,
   };
 }

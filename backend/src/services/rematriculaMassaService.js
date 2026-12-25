@@ -7,6 +7,7 @@ import { carregar, padrao, ROTULOS } from './documentosService.js';
 import * as mat from './matriculasService.js';
 import * as portal from './portalService.js';
 import * as email from './emailService.js';
+import { chaveTxt, compararSerie } from './series.js';
 
 const ENCERRADAS = ['ativa', 'cancelada', 'transferida', 'concluida', 'nao_renovou'];
 
@@ -19,13 +20,17 @@ async function anoAlvo(ano) {
 
 // sugestão: mesma turma do ano anterior avança para a série seguinte; só vale se houver preço cadastrado
 const SERIES = ['Berçário', 'Maternal I', 'Maternal II', 'Pré I', 'Pré II', '1º ano', '2º ano', '3º ano', '4º ano', '5º ano', '6º ano', '7º ano', '8º ano', '9º ano', '1ª série EM', '2ª série EM', '3ª série EM'];
-function sugerir(anterior, precos) {
+const APELIDO = { 'nivel i': 'pre i', 'nivel 1': 'pre i', 'pre 1': 'pre i', 'nivel ii': 'pre ii', 'nivel 2': 'pre ii', 'pre 2': 'pre ii' };
+const chaveSerie = (s) => { const k = chaveTxt(s).replace(/ em$/, ''); return APELIDO[k] || k; }; // a escola escreve "6º ANO" e "1ª SÉRIE"
+/** Série seguinte, com o nome que está na turma. O turno só vem se a série nova também o tiver: trocar de turno é escolha da secretaria. */
+export function sugerir(anterior, precos) {
   if (!anterior?.serie) return { serie: null, turno: anterior?.turno || null };
-  const i = SERIES.findIndex((s) => s.toLowerCase() === anterior.serie.toLowerCase());
-  const serie = i >= 0 && i < SERIES.length - 1 ? SERIES[i + 1] : null;
-  const turno = anterior.turno;
-  const ok = serie && turno && precos.some((p) => p.serie.toLowerCase() === serie.toLowerCase() && p.turno === turno);
-  return { serie: ok ? serie : null, turno: turno || null };
+  const i = SERIES.findIndex((s) => chaveSerie(s) === chaveSerie(anterior.serie));
+  const proxima = i >= 0 && i < SERIES.length - 1 ? chaveSerie(SERIES[i + 1]) : null;
+  const opcoes = proxima ? precos.filter((p) => chaveSerie(p.serie) === proxima) : [];
+  if (!opcoes.length) return { serie: null, turno: anterior.turno || null };
+  const igual = opcoes.find((p) => p.turno === anterior.turno);
+  return { serie: (igual || opcoes[0]).serie, turno: igual ? igual.turno : null };
 }
 
 export async function previa(anoReq, alunoId) {
@@ -64,7 +69,7 @@ export async function previa(anoReq, alunoId) {
   }
   return {
     ano, email_configurado: cfg,
-    series: [...new Set(precos.map((p) => p.serie))], precos: precos.map((p) => ({ serie: p.serie, turno: p.turno })),
+    series: [...new Set(precos.map((p) => p.serie))].sort(compararSerie), precos: precos.map((p) => ({ serie: p.serie, turno: p.turno })),
     linhas,
   };
 }

@@ -1,3 +1,4 @@
+import { sugerir } from '../src/services/rematriculaMassaService.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { etapaChave, etapaDe, etapaGeral, serieCanonica, normTxt, chaveTxt } from '../src/services/series.js';
@@ -39,4 +40,13 @@ test('artigo da série', () => {
   assert.equal(nestaSerie('Maternal'), 'no Maternal');
   assert.equal(nestaSerie(''), '');
   assert.equal(nestaSerie('Outra'), 'em Outra');
+});
+
+test('rematrícula sugere a série seguinte com o nome da turma', () => {
+  const p = [['6º ANO', 'Vespertino'], ['6º ANO', 'Matutino'], ['1ª SÉRIE', 'Matutino'], ['1º ANO', 'Matutino']].map(([serie, turno]) => ({ serie, turno }));
+  assert.deepEqual(sugerir({ serie: '5º ANO', turno: 'Vespertino' }, p), { serie: '6º ANO', turno: 'Vespertino' });
+  assert.deepEqual(sugerir({ serie: '9º ANO', turno: 'Matutino' }, p), { serie: '1ª SÉRIE', turno: 'Matutino' });
+  assert.deepEqual(sugerir({ serie: '9º ANO', turno: 'Integral' }, p), { serie: '1ª SÉRIE', turno: null }); // turno diferente: a secretaria escolhe
+  assert.deepEqual(sugerir({ serie: 'NÍVEL II', turno: 'Matutino' }, p), { serie: '1º ANO', turno: 'Matutino' });
+  assert.equal(sugerir({ serie: '6º ANO', turno: 'Matutino' }, p).serie, null); // não há 7º ano com turma
 });

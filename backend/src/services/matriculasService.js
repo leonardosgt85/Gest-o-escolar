@@ -7,7 +7,7 @@ import { HttpError, emailValido, formatarCpf } from '../util.js';
 import { agruparPorPessoa, carregar, gerarArquivos, padrao, ROTULOS, telefone, dadosColegio } from './documentosService.js';
 import * as autentique from './autentique.js';
 import { precoDe, precosDoAno } from './precosService.js';
-import { chaveTxt, normTxt } from './series.js';
+import { chaveTxt, compararSerie, normTxt } from './series.js';
 import * as ficha from './fichaMedica.js';
 import { agendar as acertarNaKedu } from './keduMatriculaService.js';
 
@@ -85,7 +85,7 @@ export async function historicoDoAluno(alunoId) {
   const itens = await db('matriculas').where({ aluno_id: alunoId }).orderBy('ano', 'desc');
   const anos = await db('anos_letivos').orderBy('ano', 'desc');
   const porAno = new Map(itens.map((m) => [m.ano, m]));
-  const abertos = anos.filter((a) => a.ativo && !porAno.has(a.ano)).map((a) => ({ ano: a.ano, abertura: a.abertura, encerramento: a.encerramento, tipo: itens.some((m) => m.ano < a.ano && m.status !== 'nao_renovou') ? (itens.some((m) => m.ano === a.ano - 1 && m.status !== 'nao_renovou') ? 'rematricula' : 'retorno') : tipoSemAnterior(aluno, a) }));
+  const abertos = anos.filter((a) => a.ativo && !porAno.has(a.ano)).map((a) => ({ ano: a.ano, abertura: a.abertura, encerramento: a.encerramento, tipo: itens.some((m) => m.ano < a.ano && m.status !== 'nao_renovou') ? (itens.some((m) => m.ano === a.ano - 1 && m.status !== 'nao_renovou') ? 'rematricula' : 'retorno') : itens.some((m) => m.ano > a.ano && m.tipo === 'nova') ? 'nova' : tipoSemAnterior(aluno, a) }));
   return {
     aluno: {
       id: aluno.id,
@@ -122,7 +122,8 @@ export async function iniciar(alunoId, ano, usuarioId, statusInicial, tipoEscolh
   const existente = await db('matriculas').where({ aluno_id: alunoId, ano }).first();
   if (existente) throw new HttpError(409, `O aluno já tem matrícula em ${ano}.`);
   const anterior = await db('matriculas').where({ aluno_id: alunoId }).where('ano', '<', ano).whereNotIn('status', ['nao_renovou']).orderBy('ano', 'desc').first();
-  const sugerido = !anterior ? tipoSemAnterior(aluno, letivo) : anterior.ano === ano - 1 ? 'rematricula' : 'retorno';
+  const novaDepois = !anterior && await db('matriculas').where({ aluno_id: alunoId, tipo: 'nova' }).where('ano', '>', ano).first('id'); // entrou na escola num ano seguinte a este
+  const sugerido = !anterior ? (novaDepois ? 'nova' : tipoSemAnterior(aluno, letivo)) : anterior.ano === ano - 1 ? 'rematricula' : 'retorno';
   const tipo = TIPOS_MATRICULA.includes(tipoEscolhido) ? tipoEscolhido : sugerido;
   const chave = padrao(aluno, responsaveis);
   return db.transaction(async (trx) => {
@@ -257,7 +258,8 @@ export async function estado(id) {
       expira_em: m.portal_expira_em, enviado_em: m.portal_enviado_em, enviado_para: m.portal_enviado_para,
       acesso_em: m.portal_acesso_em, dados_confirmados_em: m.dados_confirmados_em,
     },
-    aluno: { id: aluno.id, nome: aluno.nome_completo, nascimento: aluno.data_nascimento, liberado: aluno.liberado_novas_matriculas !== 'Não' },
+    turma: m.turma_id ? (await db('turmas').where({ id: m.turma_id }).first('nome'))?.nome ?? null : null,
+    aluno: { id: aluno.id, nome: aluno.nome_completo, sexo: aluno.sexo, nascimento: aluno.data_nascimento, liberado: aluno.liberado_novas_matriculas !== 'Não' },
     letivo,
     precos: await precosDoAno(m.ano),
     turmas_disponiveis: [...new Map((await turmasDoAno(m.ano)).map((t) => [`${chaveTxt(t.serie)}|${t.turno}`, { serie: t.serie, turno: t.turno }])).values()],
@@ -290,7 +292,7 @@ export async function estado(id) {
 
 /* ---------- turmas disponíveis (série + turno) ---------- */
 async function turmasDoAno(ano, trx = db) {
-  return trx('turmas').where({ ano, ativo: true }).select('serie', 'turno');
+  return (await trx('turmas').where({ ano, ativo: true }).select('serie', 'turno')).sort((a, b) => compararSerie(a.serie, b.serie));
 }
 const turnosDaSerie = (turmas, serie) => [...new Set(turmas.filter((t) => chaveTxt(t.serie) === chaveTxt(serie)).map((t) => t.turno))];
 const serieDasTurmas = (turmas, serie) => turmas.find((t) => chaveTxt(t.serie) === chaveTxt(serie))?.serie ?? null;
@@ -491,8 +493,8 @@ export async function anexarDocumentoAluno(id, chave, buffer, nomeOriginal, { us
     const de = { ...(m.docs_entregues || {}), [chave]: true };
     // chegou o arquivo: a dispensa daquele documento deixa de valer
     await trx('matriculas').where({ id }).update({ docs_entregues: JSON.stringify(de), docs_dispensas: trx.raw('docs_dispensas - ?::text', [chave]), updated_at: agora() });
-    await evento(trx, id, 'documento_anexado', `${rotulo} recebido`, origem === 'familia' ? 'Enviado pela família pelo link da rematrícula.' : 'Enviado pela secretaria.', usuarioId);
-    if (DOCS_ALUNO.every(([k]) => de[k])) await evento(trx, id, 'documentos_entregues', 'Documentos do aluno recebidos', `${DOCS_ALUNO.length} de ${DOCS_ALUNO.length} documentos enviados.`, usuarioId);
+    await evento(trx, id, 'documento_anexado', `Documento recebido: ${rotulo}`, origem === 'familia' ? 'Enviado pela família pelo link.' : 'Enviado pela secretaria.', usuarioId);
+    if (DOCS_ALUNO.every(([k]) => de[k]) && !DOCS_ALUNO.every(([k]) => m.docs_entregues?.[k])) await evento(trx, id, 'documentos_entregues', 'Documentos do aluno recebidos', `${DOCS_ALUNO.length} de ${DOCS_ALUNO.length} documentos enviados.`, usuarioId);
   });
 }
 
