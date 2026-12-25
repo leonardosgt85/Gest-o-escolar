@@ -56,6 +56,10 @@ Alterados: backend/src/ (config.js, integracoes/kedu/, services/cobrancasService
 ## Aviso dos 3 links de assinatura (portal da família)
 backend/src/services/portalService.js; frontend/src/pages/portal/Rematricula.tsx e portal.css
 
+## Reenvio do link e status de entrega por documento
+Novos: backend/src/services/entregaAssinatura.js, backend/tests/entregaAssinatura.test.js. Alterados: autentique.js, matriculasService.js, portalService.js, routes (matriculas, portal).js, lib/matriculas.ts, MatriculaFluxo.tsx, portal/Rematricula.tsx
+Sem migração: a entrega (email_events do Autentique) fica em `assinaturas.retorno`. Reenvio do mesmo documento: um a cada 2 minutos, sempre para o contato do envio original.
+
 ## Histórico pendente e alerta para todos
 Novos: frontend/src/components/AlertaHistorico.tsx e alertaHistorico.css. Alterados: Layout.tsx, MatriculaFluxo.tsx, MatriculaTimeline.tsx, HistoricoEscolar.tsx; backend/src/ config.js, routes/historico.js, services/ (historicoService, matriculasService, portalService).js
 

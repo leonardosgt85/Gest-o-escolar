@@ -18,9 +18,11 @@ export default function Cupons() {
   const [f, setF] = useState<Form | null>(null);
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const [anoAberto, setAnoAberto] = useState<number | null>(null); // o cupom novo nasce no ano com matrícula aberta mais recente
+  useEffect(() => { api.get<{ ano: number; ativo: boolean }[]>('/matriculas/anos-letivos').then((r) => setAnoAberto(Math.max(0, ...r.filter((x) => x.ativo).map((x) => x.ano)) || null)).catch(() => undefined); }, []);
   const carregar = () => api.get<Cupom[]>(`/cupons${qs({ ano })}`).then(setLista).catch(flash.erro).finally(() => setCarregando(false));
   useEffect(() => { if (!ano || /^20\d{2}$/.test(ano)) void carregar(); }, [ano]); // eslint-disable-line react-hooks/exhaustive-deps
-  const abrir = (c?: Cupom) => { setErro(''); setF(c ? { id: c.id, codigo: c.codigo, ano: String(c.ano), percentual: String(c.percentual).replace('.', ','), motivo: c.motivo, valido_ate: c.valido_ate?.slice(0, 10) || '', limite_usos: c.limite_usos ? String(c.limite_usos) : '', ativo: c.ativo } : { codigo: '', ano: ano || String(new Date().getFullYear() + 1), percentual: '', motivo: '', valido_ate: '', limite_usos: '', ativo: true }); };
+  const abrir = (c?: Cupom) => { setErro(''); setF(c ? { id: c.id, codigo: c.codigo, ano: String(c.ano), percentual: String(c.percentual).replace('.', ','), motivo: c.motivo, valido_ate: c.valido_ate?.slice(0, 10) || '', limite_usos: c.limite_usos ? String(c.limite_usos) : '', ativo: c.ativo } : { codigo: '', ano: ano || String(anoAberto ?? new Date().getFullYear() + 1), percentual: '', motivo: '', valido_ate: '', limite_usos: '', ativo: true }); };
   async function gravar() {
     if (!f || ocupado) return;
     setOcupado(true); setErro('');

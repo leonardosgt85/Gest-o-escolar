@@ -24,5 +24,5 @@ export default function MatriculaPagina() {
     ? <MatriculaFluxo e={e} setE={setE} onConcluir={() => setFluxo(false)} />
     : <MatriculaTimeline e={e} onContinuar={emAndamento(e.matricula.status) ? () => setFluxo(true) : undefined} />;
   const texto = aviso?.ok || aviso?.info;
-  return <>{verAviso && texto && <Alert kind={aviso?.ok ? 'ok' : 'info'} onClose={() => setVerAviso(false)}>{texto}</Alert>}{tela}</>;
+  return <>{verAviso && texto && <Alert fixo kind={aviso?.ok ? 'ok' : 'info'} onClose={() => setVerAviso(false)}>{texto}</Alert>}{tela}</>;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import { api, qs } from '../../api';
 import { useAuth } from '../../auth';
 import PessoaCombo from '../../components/PessoaCombo';
@@ -155,6 +155,8 @@ export default function AlunoForm() {
   const [naoAchou, setNaoAchou] = useState(false);
   const [irmao, setIrmao] = useState(false);
   const flash = useFlash();
+  const recemGravado = !!(useLocation().state as { gravado?: boolean } | null)?.gravado;
+  useEffect(() => { if (id && recemGravado) { flash.ok('Aluno gravado com sucesso.'); nav('.', { replace: true, state: null }); } }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useLimpaErro(flash.msg?.kind === 'error' ? flash.msg : null, flash.clear, form); // o erro some quando o usuário corrige o campo
   useEffect(() => { flash.clear(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
   const arquivo = useRef<HTMLInputElement>(null);
@@ -173,7 +175,8 @@ export default function AlunoForm() {
       if (novo) {
         const r = await api.post<{ id: number }>('/alunos', corpo);
         marcarSalvo(form);
-        nav(`/academico/alunos/${r.id}`, { replace: true });
+        nav(`/academico/alunos/${r.id}`, { replace: true, state: { gravado: true } }); // a mensagem aparece na ficha, já com o código
+        return;
       } else {
         await api.put(`/alunos/${id}`, corpo);
         const a = await api.get(`/alunos/${id}`);
@@ -208,7 +211,7 @@ export default function AlunoForm() {
 
   const respFields: FieldDef[] = [
     { name: 'tipo_resp_pedag', label: 'Tipo Resp. Pedag', type: 'select', options: 'tipo_resp_pedag', span: 2 },
-    { name: 'tipo_resp_financ', label: 'Tipo Resp. Financ', type: 'select', options: 'tipo_resp_financ', span: 2, hint: 'O responsável financeiro definitivo é definido por matrícula (módulo futuro).' },
+    { name: 'tipo_resp_financ', label: 'Tipo Resp. Financ', type: 'select', options: 'tipo_resp_financ', span: 2, hint: 'É a sugestão inicial. Quem assina e paga é confirmado em cada matrícula.' },
   ];
 
   if (naoAchou) {

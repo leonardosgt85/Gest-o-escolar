@@ -10,7 +10,7 @@ interface Numero { qtd: number; valor: number }
 interface Dados {
   ano: number; matriculas: Record<'link' | 'secretaria' | 'pagamento' | 'familia' | 'suspensas', number>;
   baixas: { alerta: Numero; no_prazo: Numero; validadas: Numero }; inadimplentes: { alunos: number; parcelas: number; total: number; confirmados: number; divergencias: number };
-  pre_cadastros: number | null; historico: number; relacao_kedu: number; material: { alunos: number; valor: number } | null;
+  pre_cadastros: number | null; historico: number; relacao_kedu: number; relacao_kedu_anos: { ano: number; n: number }[]; material: { alunos: number; valor: number } | null;
   informativo: { matriculados: number; andamento: number; sem_turma: number };
 }
 const pl = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -47,7 +47,7 @@ export default function Dashboard() {
             <Card n={d.baixas.alerta.qtd + d.baixas.no_prazo.qtd} tom={d.baixas.alerta.qtd ? 'grave' : 'atencao'} titulo="Pagamentos sem validação da Kedu" texto={d.baixas.alerta.qtd ? `${pl(d.baixas.alerta.qtd, 'precisa', 'precisam')} de verificação · ${brl(d.baixas.alerta.valor)}` : d.baixas.no_prazo.qtd ? 'Todos dentro do prazo.' : 'Tudo validado.'} to="/academico/baixas-kedu" />
             <Card n={d.inadimplentes.alunos} tom="grave" titulo="Alunos inadimplentes" texto={d.inadimplentes.alunos ? `${pl(d.inadimplentes.parcelas, 'parcela', 'parcelas')} · ${brl(d.inadimplentes.total)} sem juros · ${d.inadimplentes.confirmados ? pl(d.inadimplentes.confirmados, 'confirmado', 'confirmados') : 'nenhum confirmado'} na Kedu` : 'Nenhuma parcela em atraso.'} to="/academico/dashboard/inadimplentes" />
             {d.inadimplentes.divergencias > 0 && <Card n={d.inadimplentes.divergencias} tom="grave" titulo="Divergências com a Kedu" texto="Parcelas vencidas que a Kedu mostra de outro jeito." to="/academico/dashboard/inadimplentes?aba=divergencias" />}
-            {d.relacao_kedu > 0 && <Card n={d.relacao_kedu} tom="atencao" titulo="Alunos diferentes na Kedu" texto="Faltam lá, sobram lá ou têm dados diferentes." to="/academico/alunos-kedu" />}
+            {d.relacao_kedu > 0 && <Card n={d.relacao_kedu} tom="atencao" titulo="Alunos diferentes na Kedu" texto={`Faltam lá, sobram lá ou têm dados diferentes. ${d.relacao_kedu_anos.map((x) => `${x.ano}: ${x.n}`).join(' · ')}`} to={`/academico/alunos-kedu?ano=${d.relacao_kedu_anos[0].ano}`} />}
             {d.pre_cadastros !== null && <Card n={d.pre_cadastros} tom="atencao" titulo="Pré-cadastros para conferir" texto="Alunos novos que a família cadastrou pelo link." to="/academico/pre-cadastros" />}
             <Card n={m.suspensas} tom="atencao" titulo="Matrículas suspensas" texto="Esperando a família resolver." to="/academico/dashboard/matriculas?grupo=suspensas" />
           </div>

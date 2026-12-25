@@ -26,6 +26,8 @@ export default function Turmas() {
   const [entur, setEntur] = useState(false);
   const flash = useFlash();
   const [carregando, setCarregando] = useState(true);
+  const [anosCriados, setAnosCriados] = useState<number[] | null>(null); // só para quem consulta: diz se o ano ainda não existe
+  useEffect(() => { if (!manut) api.get<{ ano: number }[]>('/matriculas/anos-letivos').then((r) => setAnosCriados(r.map((x) => x.ano))).catch(() => undefined); }, [manut]);
   const conf = useConfirmar();
   const carregar = () => api.get<Turma[]>(`/cadastros/turmas${qs({ ano })}`).then(setLista).catch(flash.erro).finally(() => setCarregando(false));
   useEffect(() => { void carregar(); }, [ano]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -65,7 +67,7 @@ export default function Turmas() {
         selectedKey={sel?.id}
         onSelect={setSel}
         onOpen={(t) => (manut ? setModal({ t }) : verGrade && nav(`/gerencial/cadastros/turmas/${t.id}`))}
-        empty="Nenhuma turma neste ano. Use “Nova” para cadastrar."
+        empty={manut ? 'Nenhuma turma neste ano. Use “Nova” para cadastrar.' : anosCriados && !anosCriados.includes(Number(ano)) ? `O ano letivo ${ano} ainda não foi criado. Peça à direção.` : `Nenhuma turma cadastrada em ${ano}. Peça à direção.`}
         cols={[
           { header: 'Série', render: (t) => <b>{t.serie}</b> },
           { header: 'Turma', width: 90, render: (t) => t.nome },
@@ -223,7 +225,7 @@ function PlanoAno({ ano, onCopiado, onMsg }: { ano: string; onCopiado: () => voi
   async function copiar() {
     try {
       const r = await api.post<{ criadas: number; existentes: number }>('/cadastros/turmas/copiar-ano', { de: Number(copia.de), para: Number(ano), reajuste_percentual: copia.reajuste });
-      onMsg.ok(`${r.criadas} turma(s) copiada(s) de ${copia.de}${r.existentes ? `; ${r.existentes} já existiam` : ''}.`); onCopiado();
+      onMsg.ok(`${r.criadas === 0 ? 'Nenhuma turma copiada' : r.criadas === 1 ? '1 turma copiada' : `${r.criadas} turmas copiadas`} de ${copia.de}${r.existentes ? `; ${r.existentes} já ${r.existentes === 1 ? 'existia' : 'existiam'}` : ''}.`); onCopiado();
     } catch (e) { onMsg.erro(e); }
   }
   const campo = (id: string, rot: string, el: React.ReactNode) => <div className="field"><label htmlFor={id}>{rot}</label>{el}</div>;

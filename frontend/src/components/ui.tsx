@@ -61,16 +61,17 @@ export function Tabs({ tabs, active, onChange }: { tabs: string[]; active: numbe
 }
 
 /* ---------- Alert ---------- */
-export function Alert({ kind = 'error', children, onClose }: { kind?: 'error' | 'ok' | 'info'; children: ReactNode; onClose?: () => void }) {
+/** O aviso de sucesso que some sozinho flutua, para não empurrar a tela. `fixo` o mantém no lugar. */
+export function Alert({ kind = 'error', children, onClose, fixo }: { kind?: 'error' | 'ok' | 'info'; children: ReactNode; onClose?: () => void; fixo?: boolean }) {
   if (!children) return null;
   return (
-    <div className={`alert ${kind}`} role="alert">
-      {children}
+    <div className={`alert ${kind}${kind === 'ok' && onClose && !fixo ? ' flutua' : ''}`} role="alert">
       {onClose && (
-        <button className="linklike" style={{ float: 'right' }} onClick={onClose}>
+        <button className="linklike" style={{ float: 'right', marginLeft: 14 }} onClick={onClose}>
           fechar
         </button>
       )}
+      {children}
     </div>
   );
 }

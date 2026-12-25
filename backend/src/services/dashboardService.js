@@ -63,7 +63,7 @@ export async function dashboard(permissoes) {
     contar(doAno().where({ 'm.status': 'ativa' })), contar(doAno().whereIn('m.status', ANDAMENTO)), contar(doAno().where({ 'm.status': 'ativa' }).whereNull('m.turma_id')), relacaoKedu(),
   ]);
   return {
-    ano, matriculas: grupos, baixas, inadimplentes: { alunos: inad.alunos, parcelas: inad.parcelas, total: inad.total, confirmados: inad.itens.filter((x) => x.situacao === 'confirmada').length, divergencias: inad.divergencias }, pre_cadastros: pre, historico: historico.length, material, relacao_kedu: relacao,
+    ano, matriculas: grupos, baixas, inadimplentes: { alunos: inad.alunos, parcelas: inad.parcelas, total: inad.total, confirmados: inad.itens.filter((x) => x.situacao === 'confirmada').length, divergencias: inad.divergencias }, pre_cadastros: pre, historico: historico.length, material, relacao_kedu: relacao.reduce((t, x) => t + Number(x.n), 0), relacao_kedu_anos: relacao.map((x) => ({ ano: x.ano, n: Number(x.n) })),
     informativo: { matriculados, andamento, sem_turma: semTurma },
   };
 }

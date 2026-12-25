@@ -93,6 +93,9 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
     setE(await api.post<Estado>(`${url}/avancar`));
   });
 
+  const passoAntes = useRef(passo);
+  useEffect(() => { if (passoAntes.current !== passo) window.scrollTo({ top: 0 }); passoAntes.current = passo; }, [passo]); // cada passo começa do alto
+
   const primeiro = e.aluno.nome.split(' ')[0];
   const textoPasso1 = m.tipo === 'nova'
     ? `Matrícula nova de ${primeiro} em ${m.ano}: escolha a série e o turno e registre como a família confirmou. Isso reserva a vaga.`
@@ -133,7 +136,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
       {alertaIdade && <div className="banner-warn" role="status"><Icon name="info" size={16} /><span>{alertaIdade}</span></div>}
       {semValor && <div className="banner-warn"><Icon name="info" size={16} /><span>Não há valor cadastrado para {m.serie} ({m.turno}) em {m.ano}. <Link to="/gerencial/cadastros/turmas">Informar o valor na turma</Link>.</span></div>}
       <div><div className="f-lbl">Turno</div><Seg rotulo="Turno" itens={TURNOS.map((t) => ({ chave: t, label: t }))} valor={m.turno} desabilitado={travado || !podeGravar || !f.serie} bloqueados={turnosSem} onChange={(v) => void exec(() => salvar({ turno: v }))} /></div>
-      <div><div className="f-lbl">Como a família confirmou</div><Seg rotulo="Origem da confirmação" itens={ORIGENS.map((t) => ({ chave: t, label: m.tipo === 'nova' ? t.replace('rematrícula', 'matrícula') : t }))} valor={m.origem} desabilitado={!podeGravar} onChange={(v) => void exec(() => salvar({ origem: v }))} /></div>
+      <div><div className="f-lbl">Como a família confirmou</div><Seg rotulo="Origem da confirmação" itens={ORIGENS.map((t) => ({ chave: t, label: m.tipo === 'nova' ? t.replace('rematrícula', 'matrícula') : t }))} valor={m.origem === 'Secretaria' ? 'Presencial' : m.origem} desabilitado={!podeGravar} onChange={(v) => void exec(() => salvar({ origem: v }))} /></div>
       <div className="stack" style={{ maxWidth: 780 }}>
         <div className={`okline${e.aluno.liberado ? '' : ' bad'}`}><Icon name={e.aluno.liberado ? 'check' : 'info'} size={15} />{e.aluno.liberado ? 'Aluno liberado para novas matrículas' : 'Aluno marcado como não liberado para novas matrículas (decisão da secretaria)'}</div>
         {e.letivo.divulgacao_valores && <div style={{ color: 'var(--muted)', fontSize: 12 }}>Valores e vagas divulgados em {e.letivo.divulgacao_valores.split('-').reverse().join('/')} (Lei 9.870/1999: mínimo de 45 dias antes do fim da matrícula).</div>}
@@ -213,7 +216,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
 
   const arq = (d: Estado['docs_aluno'][number]) => (
     <>
-      <input ref={(el) => { arquivos.current[`doc-${d.chave}`] = el; }} type="file" accept="application/pdf,image/*" hidden onChange={(ev) => { const file = ev.target.files?.[0]; ev.target.value = ''; if (file) void exec(async () => { setE(await enviarArquivo(`/api${url}/anexos/${d.chave}?arquivo=${encodeURIComponent(file.name)}`, file)); if (d.chave === 'historico') nav(`${telaHistorico}&conferir=1`); }, `${d.rotulo} enviado.`); }} />
+      <input ref={(el) => { arquivos.current[`doc-${d.chave}`] = el; }} type="file" accept="application/pdf,image/*" hidden onChange={(ev) => { const file = ev.target.files?.[0]; ev.target.value = ''; if (file) void exec(async () => { setE(await enviarArquivo(`/api${url}/anexos/${d.chave}?arquivo=${encodeURIComponent(file.name)}`, file)); if (d.chave === 'historico') nav(`${telaHistorico}&conferir=1`); }, `Documento anexado: ${d.rotulo}.`); }} />
       {d.arquivo && <a className="btn btn-sm" href={`/api${url}/documentos/${d.arquivo.id}/download`} target="_blank" rel="noreferrer">Ver</a>}
       {d.arquivo && d.chave === 'historico' && !efetivada && <Link className="btn btn-sm" to={telaHistorico}>{e.historico.anos ? 'Ver dados' : 'Conferir dados'}</Link>}
       <button className="btn btn-sm" disabled={ocupado || !podeGravar || efetivada} onClick={() => arquivos.current[`doc-${d.chave}`]?.click()}><Icon name="upload" size={14} /> {d.arquivo?.de_ano ? 'Atualizar' : d.arquivo ? 'Trocar' : 'Anexar'}</button>
@@ -258,8 +261,8 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
         <div className="f-lbl">Documentos do aluno entregues</div>
           <div className="stack">
             {e.docs_aluno.map((d) => (
-              <div key={d.chave} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 220px', cursor: 'default' }} className={`opt${d.ok ? ' on' : ''}`}>
+              <div key={d.chave} className={`doc-item${d.ok ? ' on' : ''}`}>
+                <div style={{ cursor: 'default' }} className={`opt${d.ok ? ' on' : ''}`}>
                   <span className="box" aria-hidden="true">{d.ok && <Check />}</span>
                   <span style={{ flex: 1, minWidth: 0 }}>{d.rotulo}
                     {d.arquivo && <small style={{ overflowWrap: 'anywhere' }}>{d.arquivo.de_ano ? 'Atualize se mudou.' : d.arquivo.nome}</small>}
@@ -267,7 +270,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
                   </span>
                   <span className={`chip ${d.dispensa ? 'warn' : d.arquivo?.de_ano ? 'info' : d.ok ? 'ok' : 'danger'}`}>{d.dispensa ? 'Dispensado' : d.arquivo?.de_ano ? `De ${d.arquivo.de_ano}` : d.ok ? 'Entregue' : 'Pendente'}</span>
                 </div>
-                {arq(d)}
+                <div className="doc-acoes">{arq(d)}</div>
               </div>
             ))}
             <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 12 }}>Todos são obrigatórios: anexe o arquivo (PDF ou foto, até 10 MB) ou dispense com o motivo e a sua senha.</p>
@@ -546,7 +549,7 @@ export default function MatriculaFluxo({ e, setE, onConcluir }: { e: Estado; set
     <div className="success">
       <div className="ic" aria-hidden="true"><Icon name="check" size={22} /></div>
       <div style={{ fontSize: 15, fontWeight: 600 }}>Matrícula {m.ano} efetivada.</div>
-      <div style={{ color: '#3b4577' }}>{e.aluno.nome} está matriculado(a){m.serie ? ` ${nestaSerie(m.serie)}` : ''}. O contrato assinado e os termos ficam guardados na linha do tempo desta matrícula.</div>
+      <div style={{ color: '#3b4577' }}>{e.aluno.nome} está {e.aluno.sexo === 'Feminino' ? 'matriculada' : e.aluno.sexo === 'Masculino' ? 'matriculado' : 'matriculado(a)'}{m.serie ? ` ${nestaSerie(m.serie)}` : ''}{e.turma ? `, turma ${e.turma}${m.turno ? ` (${m.turno})` : ''}` : ''}. O contrato assinado e os termos ficam guardados na linha do tempo desta matrícula.</div>
       {e.historico.pendente && <div><b>Histórico escolar pendente.</b> <Link to={telaHistorico}>Resolver</Link></div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button className="btn btn-primary" onClick={onConcluir}>Ver linha do tempo</button>

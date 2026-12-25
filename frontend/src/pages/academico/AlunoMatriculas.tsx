@@ -85,7 +85,7 @@ export default function AlunoMatriculas() {
               <span><span className="chip info">Não iniciada</span></span>
               <span style={{ color: 'var(--muted)' }}>—</span>
               <span className="acao">
-                {podeGravar && <button className="lk" style={{ fontWeight: 500, fontSize: 12 }} onClick={() => setConfirmaNR(o.ano)}>Não renovou</button>}
+                {podeGravar && o.tipo !== 'nova' && <button className="lk" style={{ fontWeight: 500, fontSize: 12 }} onClick={() => setConfirmaNR(o.ano)}>Não renovou</button>}
                 <button className="lk" style={{ fontWeight: 700 }} disabled={!podeGravar} onClick={() => void iniciar(o.ano)}>Iniciar ›</button>
               </span>
             </div>

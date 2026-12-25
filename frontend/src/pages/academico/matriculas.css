@@ -2,10 +2,17 @@
 table.data.clickable tbody tr { cursor: pointer; }
 table.data.clickable tbody tr:hover { background: var(--tint); }
 .row-actions { display: flex; gap: 2px; justify-content: flex-end; }
+.al-nasc { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; }
+@media (min-width: 861px) { /* as ações ficam sempre à vista, mesmo quando a tabela não cabe */
+  table.data td:has(> .row-actions) { position: sticky; right: 0; background: var(--panel); }
+  table.data tr:hover td:has(> .row-actions) { background: #f6f7fd; }
+  table.data tr.selected td:has(> .row-actions) { background: var(--tint); }
+}
 .row-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--text); text-align: left; cursor: pointer; }
 .row-link:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
 
 .chip { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.chip.ok, .chip.warn, .chip.info, .chip.mute, .chip.danger { min-height: 22px; border: 0; padding: 0 10px; cursor: default; }
 .chip.ok { background: #e0f5e9; color: #0f6a3b; }
 .chip.warn { background: #fff1bf; color: #6b4e00; }
 .chip.info { background: #e6ebff; color: #1a2a8f; }
@@ -15,7 +22,7 @@ table.data.clickable tbody tr:hover { background: var(--tint); }
 .seg-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .seg { height: 30px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; border: 1px solid #cdd4ee; background: #fff; color: var(--primary); }
 .seg:hover:not(:disabled) { background: var(--tint); }
-.seg.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.seg.on, .seg.on:hover:not(:disabled) { background: var(--primary); border-color: var(--primary); color: #fff; }
 .seg:disabled { opacity: .5; cursor: not-allowed; }
 .seg small { opacity: .75; font-size: 11.5px; }
 .cap { font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
@@ -29,7 +36,7 @@ table.data.clickable tbody tr:hover { background: var(--tint); }
 
 .mat-grid { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; }
 .mat-grid .inner { min-width: 760px; }
-.mat-row { display: grid; grid-template-columns: 80px 120px minmax(140px, 1fr) 200px 130px 150px; gap: 12px; align-items: center; padding: 0 16px; min-height: 48px; border-bottom: 1px solid #eef0f8; position: relative; }
+.mat-row { display: grid; grid-template-columns: 56px 96px minmax(120px, 1fr) minmax(150px, 190px) 86px 146px; gap: 12px; align-items: center; padding: 0 16px; min-height: 48px; border-bottom: 1px solid #eef0f8; position: relative; }
 .mat-row:last-child { border-bottom: 0; }
 .mat-row.cab { min-height: 38px; border-bottom: 1px solid var(--border); font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
 .mat-row.link:hover { background: #f5f7ff; }
@@ -38,7 +45,15 @@ table.data.clickable tbody tr:hover { background: var(--tint); }
 .mat-row .ano { font-family: var(--font-title); font-size: 24px; color: var(--primary); line-height: 1; }
 .mat-row .stretch { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; }
 .mat-row .stretch::after { content: ""; position: absolute; inset: 0; }
+.mat-row .acao .lk { white-space: nowrap; }
 .mat-row .acao { position: relative; z-index: 1; text-align: right; color: var(--primary); font-weight: 600; font-size: 12.5px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+@media (max-width: 860px) {
+  .mat-grid .inner { min-width: 0; }
+  .mat-row.cab { display: none; }
+  .mat-row { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 12px 14px; }
+  .mat-row .acao { width: 100%; justify-content: flex-start; gap: 18px; }
+  .mat-row .acao .lk { min-height: 40px; }
+}
 .mat-note { display: flex; gap: 10px; align-items: flex-start; padding: 11px 14px; border-radius: 10px; background: var(--tint); border: 1px solid #d9e0fb; color: #2a3680; font-size: 12.5px; margin-top: 14px; }
 
 .mat-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -61,7 +76,7 @@ table.data.clickable tbody tr:hover { background: var(--tint); }
 
 /* fluxo */
 .stepper { list-style: none; margin: 0 0 14px; padding: 12px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.stepper li { display: flex; align-items: center; gap: 10px; flex: 1 1 150px; min-width: 0; }
+.stepper li { display: flex; align-items: center; gap: 10px; flex: 1 1 130px; min-width: 0; }
 .stp { display: flex; align-items: center; gap: 9px; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; color: var(--muted); }
 .stp:disabled { cursor: default; }
 .stp.done, .stp.cur { color: var(--primary); }
@@ -111,6 +126,10 @@ table.data.clickable tbody tr:hover { background: var(--tint); }
 .sim-box { border: 1px dashed #b8c1e6; border-radius: 10px; padding: 10px 12px; background: #fafbff; }
 .num { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--tint); color: var(--primary); }
 .num.ok { background: #0f6a3b; color: #fff; }
+.doc-item { border: 1px solid #dde2f3; border-radius: 10px; }
+.doc-item.on { border-color: var(--primary); background: var(--tint); }
+.doc-item .opt, .doc-item .opt.on { border: 0; background: none; padding-bottom: 6px; }
+.doc-acoes { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; padding: 0 12px 10px; }
 .check-line { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #dde2f3; border-radius: 10px; }
 .check-line .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid #aab3d6; background: #fff; color: #fff; }
 .check-line .dot.ok { background: #0f6a3b; border-color: #0f6a3b; }

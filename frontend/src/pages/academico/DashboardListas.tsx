@@ -116,7 +116,7 @@ export function Inadimplentes() {
       <p className="muted" style={{ marginTop: 0 }}>{aba === 'lista'
         ? `Parcelas vencidas há mais de 2 dias úteis, o prazo do banco para avisar. Antes de falar com a família, valide na Kedu: a confirmação vale por ${d?.horas ?? 24} horas.`
         : 'Vencidas para a escola, mas a Kedu mostra outra situação. Não cobre a família antes de resolver.'}</p>
-      {aviso && <Alert kind={aviso.kind} onClose={() => setAviso(null)}>{aviso.text}</Alert>}
+      {aviso && <Alert fixo kind={aviso.kind} onClose={() => setAviso(null)}>{aviso.text}</Alert>}
       <div className="toolbar">
         <input className="input" style={{ maxWidth: 320 }} type="search" aria-label="Buscar aluno" placeholder="Buscar aluno" value={busca} onChange={(e) => setBusca(e.target.value)} />
         {aba === 'lista' && podeValidar && (andamento

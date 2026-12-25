@@ -84,7 +84,7 @@ export default function FichaMedicaForm({ ficha, onSalvar, ocupado, bloqueado, t
       <label className="fm-txt"><span>Outras observações</span>
         <textarea rows={3} maxLength={1000} value={String(d.observacoes ?? '')} disabled={dis} onChange={(e) => set('observacoes', e.target.value)} />
       </label>
-      {tentou && faltam.length > 0 && <div className="fm-erro" role="alert">Faltam responder: {faltam.map((i) => (i.n ? i.n : i.t.toLowerCase())).join(', ')}.</div>}
+      {tentou && faltam.length > 0 && <div className="fm-erro" role="alert">{faltam.length === 1 ? 'Falta 1 resposta' : `Faltam ${faltam.length} respostas`}: {faltam.map((i) => (i.n ? `pergunta ${i.n} (${i.t})` : i.t)).join('; ')}.</div>}
       <button className="fm-salvar" disabled={dis}>{ocupado ? 'Salvando…' : textoBotao}</button>
     </form>
   );

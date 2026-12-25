@@ -95,8 +95,8 @@ export async function ultima(anoPedido) {
 }
 /** Card do dashboard: diferenças da última comparação dos anos abertos. */
 export async function contarDivergencias() {
-  if (!kedu.pronta()) return 0;
-  return Number((await db('kedu_comparacoes as c').join('anos_letivos as l', 'l.ano', 'c.ano').where({ 'c.ambiente': kedu.ambiente(), 'l.ativo': true }).sum('c.divergencias as n').first()).n || 0);
+  if (!kedu.pronta()) return [];
+  return db('kedu_comparacoes as c').join('anos_letivos as l', 'l.ano', 'c.ano').where({ 'c.ambiente': kedu.ambiente(), 'l.ativo': true }).where('c.divergencias', '>', 0).orderBy('c.ano', 'desc').select('c.ano', 'c.divergencias as n');
 }
 
 /* ---------- resolver ---------- */

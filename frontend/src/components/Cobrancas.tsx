@@ -33,7 +33,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
   const [ocupado, setOcupado] = useState(false);
   const [cancelando, setCancelando] = useState<string | null>(null);
   const [escola, setEscola] = useState<{ p: Parcela; forma: string; data: string; comprovante: string; observacao: string; opcao: 'original' | 'desconto' | 'encargos'; original: number; comDesconto: number | null; atualizado: number | null; aviso: string } | null>(null);
-  const [rec, setRec] = useState<{ p: Parcela; motivo: string | null } | null>(null);
+  const [rec, setRec] = useState<{ p: Parcela; motivo: string | null; tentou?: boolean } | null>(null);
   const [pix, setPix] = useState<{ p: Parcela; copiado: boolean } | null>(null);
   const [cartao, setCartao] = useState<{ p: Parcela; url: string; copiado: boolean } | null>(null);
   const [enviando, setEnviando] = useState<Parcela | null>(null);
@@ -104,7 +104,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
       const n = await api.post<DadosCobranca>(`${url}/recebimentos/${r.id}/${acao}`, { motivo: rec?.motivo });
       aplicar(n); mudou.current(); window.dispatchEvent(new Event('recebimento-mudou'));
       const novo = n.parcelas.find((x) => x.id === rec!.p.id);
-      if (acao === 'cancelar') { setRec(null); flash.ok('Recebimento cancelado. A parcela voltou a ficar em aberto.'); } else if (novo) { setRec({ p: novo, motivo: null }); }
+      if (acao === 'cancelar') { setRec(null); flash.ok('Recebimento cancelado. A parcela voltou a ficar em aberto.'); } else if (novo) { setRec({ p: novo, motivo: null, tentou: acao === 'reenviar' && !novo.recebimento?.validada_em }); }
     } catch (e) { setErroModal((e as Error).message); } finally { setOcupado(false); }
   }
   async function abrirCartao(p: Parcela) {
@@ -242,6 +242,7 @@ export default function Cobrancas({ matriculaId, podeGerar, efetivada, onMudou }
             : <><button className="btn" disabled={ocupado} onClick={() => { setErroModal(''); setRec({ ...rec, motivo: null }); }}>Voltar</button><button className="btn btn-danger" disabled={ocupado || rec.motivo.trim().length < 5} onClick={() => void noRecebimento('cancelar')}>{ocupado ? 'Cancelando…' : 'Cancelar recebimento'}</button></>}>
             {erroModal && <Alert kind="error">{erroModal}</Alert>}
             {rec.motivo === null ? <>
+              {rec.tentou && <Alert kind="info">Tentamos agora, e a Kedu ainda não aceitou. Não precisa clicar de novo.</Alert>}
               <SeloBaixa v={r} desde={r.em} />
               {!r.validada_em && <p style={{ margin: '10px 0 0' }}>{r.motivo} {r.proxima_em ? 'O recebimento está salvo e o sistema tenta de novo sozinho.' : 'O recebimento está salvo, mas o sistema parou de tentar.'}{r.ultima_em && ` Última tentativa em ${horario(r.ultima_em)}.`}</p>}
               <dl className="cob-det"><dt>Valor</dt><dd>{brl(r.valor)}</dd><dt>Pago em</dt><dd>{dia(r.data)}</dd><dt>Forma</dt><dd>{FORMA[r.forma]}</dd>{r.comprovante && <><dt>Comprovante</dt><dd>{r.comprovante}</dd></>}{r.observacao && <><dt>Observação</dt><dd>{r.observacao}</dd></>}<dt>Registrado por</dt><dd>{r.por || '—'}</dd></dl>

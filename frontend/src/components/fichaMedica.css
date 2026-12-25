@@ -14,7 +14,7 @@
 .fm-ops { display: flex; flex-wrap: wrap; gap: 6px; }
 .fm-op { min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #c9d0e6; background: #fff; color: #0d1a6e; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .fm-op:hover:not(:disabled) { background: #f2f4fc; }
-.fm-op.on { background: #0d1a6e; border-color: #0d1a6e; color: #fff; }
+.fm-op.on, .fm-op.on:hover:not(:disabled) { background: #0d1a6e; border-color: #0d1a6e; color: #fff; }
 .fm-op:disabled { cursor: not-allowed; opacity: .6; }
 .fm-msg { color: #b3261e; font-size: 12px; }
 .fm-erro { background: #fde8e8; color: #8a1c1c; border-radius: 8px; padding: 10px 12px; font-size: 13px; }

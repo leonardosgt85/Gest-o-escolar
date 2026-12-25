@@ -241,9 +241,10 @@ export async function estado(id) {
   const fichaAnt = m.ficha_medica ? null : await db('matriculas').where({ aluno_id: m.aluno_id }).whereNot({ id }).whereNotNull('ficha_medica').orderBy('ano', 'desc').first('ano', 'ficha_medica');
 
   // documentos associados a cada tipo de evento (para os links da linha do tempo)
+  const ultimo = (d) => !d.versao.startsWith('assinado') || !docs.some((x) => x.versao === d.versao && x.chave === d.chave && x.id > d.id); // cópia repetida não aparece
   const docsDoEvento = (tipo) => {
     const vers = { documentos_gerados: ['gerado'], assinatura_enviada: ['enviado'], assinatura_concluida: ['assinado_autentique'], assinatura_manual_conferida: ['assinado_manual'] }[tipo];
-    return vers ? docs.filter((d) => vers.includes(d.versao)).map((d) => ({ id: d.id, nome: d.nome, versao: d.versao })) : [];
+    return vers ? docs.filter((d) => vers.includes(d.versao) && ultimo(d)).map((d) => ({ id: d.id, nome: d.nome, versao: d.versao })) : [];
   };
 
   const historico = await situacaoHistorico(m);
@@ -271,7 +272,7 @@ export async function estado(id) {
       cadastro: { tipo_sanguineo: aluno.tipo_sanguineo || null },
     },
     docs_aluno: DOCS_ALUNO.map(([chave, rotulo]) => ({ chave, rotulo, ok: okDoc(chave), dispensa: anexosAluno[chave] ? null : m.docs_dispensas?.[chave] || null, arquivo: anexosAluno[chave] ? { id: anexosAluno[chave].id, nome: anexosAluno[chave].arquivo, mime: anexosAluno[chave].mime, enviado_em: anexosAluno[chave].created_at, de_ano: anexosAluno[chave].origem_ano } : null })),
-    documentos: docs,
+    documentos: docs.filter(ultimo),
     assinaturas: atuais.map((a) => ({
       id: a.id, chave: a.chave, status: a.status, provedor: a.provedor, canal: a.canal, link: a.link,
       enviado_em: a.enviado_em, visualizado_em: a.visualizado_em, assinado_em: a.assinado_em,
@@ -687,7 +688,12 @@ export async function sincronizar(id, usuarioId) {
       if (!ja) {
         const buf = await autentique.baixarArquivo(d.arquivoAssinado);
         const enviado = await db('matricula_documentos').where({ matricula_id: id, chave: l.chave, versao: 'enviado' }).orderBy('id', 'desc').first();
-        await db.transaction((trx) => armazenar(trx, id, [{ chave: l.chave, versao: 'assinado_autentique', nome: `${enviado?.nome || l.chave} (assinado)`, arquivo: `${(enviado?.arquivo || l.chave).replace(/\.(pdf|docx)$/i, '')} - assinado.pdf`, mime: 'application/pdf', buffer: buf }], usuarioId));
+        await db.transaction(async (trx) => {
+          // a tela da família e a da escola podem consultar juntas: quem chega depois encontra o arquivo e não guarda outro
+          await trx('matriculas').where({ id }).forUpdate().first('id');
+          if (await trx('matricula_documentos').where({ matricula_id: id, chave: l.chave, versao: 'assinado_autentique' }).first('id')) return;
+          await armazenar(trx, id, [{ chave: l.chave, versao: 'assinado_autentique', nome: `${enviado?.nome || l.chave} (assinado)`, arquivo: `${(enviado?.arquivo || l.chave).replace(/\.(pdf|docx)$/i, '')} - assinado.pdf`, mime: 'application/pdf', buffer: buf }], usuarioId);
+        });
       }
     }
   }
@@ -697,10 +703,14 @@ export async function sincronizar(id, usuarioId) {
 export async function verificarConclusao(id, usuarioId) {
   const e = await estado(id);
   if (e.matricula.assinatura_modo === 'autentique' && e.checks.assinado) {
-    const ja = await db('matricula_eventos').where({ matricula_id: id, tipo: 'assinatura_concluida' }).first();
-    if (!ja) {
-      const ass = e.assinaturas.find((a) => a.chave === 'contrato');
-      await evento(db, id, 'assinatura_concluida', 'Assinatura concluída', `${ass?.signatario_nome || 'Responsável'} assinou os 3 documentos (contrato e termos)${ass?.signatario_contato ? ` · link enviado para ${ass.signatario_contato}` : ''} · ${e.driver === 'autentique' ? 'Autentique' : 'modo simulado'}.`, usuarioId);
+    const ass = e.assinaturas.find((a) => a.chave === 'contrato');
+    const registrou = await db.transaction(async (trx) => {
+      await trx('matriculas').where({ id }).forUpdate().first('id');
+      if (await trx('matricula_eventos').where({ matricula_id: id, tipo: 'assinatura_concluida' }).first('id')) return false;
+      await evento(trx, id, 'assinatura_concluida', 'Assinatura concluída', `${ass?.signatario_nome || 'Responsável'} assinou os 3 documentos (contrato e termos)${ass?.signatario_contato ? ` · link enviado para ${ass.signatario_contato}` : ''} · ${e.driver === 'autentique' ? 'Autentique' : 'modo simulado'}.`, usuarioId);
+      return true;
+    });
+    if (registrou) {
       acertarNaKedu(id);
     }
   }

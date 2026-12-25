@@ -29,7 +29,7 @@ const migalhas = [{ label: 'Secretaria', to: '/secretaria' }, { label: 'Alunos',
 export default function PreCadastros() {
   const nav = useNavigate(); const flash = useFlash();
   const [aba, setAba] = useState(''); const [itens, setItens] = useState<Linha[]>([]); const [carregando, setCarregando] = useState(true);
-  const [novo, setNovo] = useState<{ nome: string; email: string; cupom: string; erro: string } | null>(null); const [cupons, setCupons] = useState<CupomOp[]>([]); const [ocupado, setOcupado] = useState(false);
+  const [novo, setNovo] = useState<{ nome: string; email: string; cupom: string; erro: string } | null>(null); const [cupons, setCupons] = useState<CupomOp[]>([]); const [ano, setAno] = useState<number | null>(null); const [ocupado, setOcupado] = useState(false);
   const carregar = useCallback(() => api.get<Linha[]>(`/pre-cadastros${qs({ situacao: aba })}`).then(setItens).catch(flash.erro).finally(() => setCarregando(false)), [aba]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCarregando(true); void carregar(); }, [carregar]);
   async function criar(modo: 'email' | 'link') {
@@ -48,7 +48,7 @@ export default function PreCadastros() {
       {flash.msg && <Alert kind={flash.msg.kind} onClose={flash.clear}>{flash.msg.text}</Alert>}
       <p className="muted" style={{ marginTop: 0 }}>A família do aluno novo preenche o cadastro pelo link e já segue para assinar e pagar. Você verifica tudo na conferência final. Só ficam em “Conferir” os casos que o sistema não pode decidir sozinho, como um aluno que parece já existir.</p>
       <div className="toolbar">
-        <button className="btn btn-green" onClick={() => { setNovo({ nome: '', email: '', cupom: '', erro: '' }); api.get<CupomOp[]>('/cupons/valendo').then((r) => { const ano = Math.max(0, ...r.map((c) => c.ano)); setCupons(r.filter((c) => c.ano === ano)); }).catch(() => setCupons([])); }}>Novo link</button>
+        <button className="btn btn-green" onClick={() => { setNovo({ nome: '', email: '', cupom: '', erro: '' }); setCupons([]); api.get<{ ano: number; ativo: boolean }[]>('/matriculas/anos-letivos').then((l) => { const ano = Math.max(0, ...l.filter((x) => x.ativo).map((x) => x.ano)); setAno(ano || null); return ano ? api.get<CupomOp[]>(`/cupons/valendo${qs({ ano })}`).then(setCupons) : undefined; }).catch(() => undefined); }}>Novo link</button>
         <div className="seg-group" role="group" aria-label="Situação">{[['', 'Em andamento'], ['encerrados', 'Encerrados']].map(([k, r]) => <button key={k} className={`seg${aba === k ? ' on' : ''}`} aria-pressed={aba === k} onClick={() => setAba(k)}>{r}</button>)}</div>
       </div>
       <DataTable loading={carregando} clickable rows={itens} rowKey={(l) => l.id} empty="Nenhum pré-cadastro aqui." onSelect={(l) => nav(l.matricula_id ? `/academico/matriculas/${l.matricula_id}` : `/academico/pre-cadastros/${l.id}`)} cols={[
@@ -58,7 +58,7 @@ export default function PreCadastros() {
         { header: 'Desde', render: (l) => quando(l.enviado_em || l.created_at) },
       ]} />
       {novo && (
-        <Modal title="Link de pré-cadastro" onClose={() => !ocupado && setNovo(null)} footer={<><button className="btn" disabled={ocupado || novo.nome.trim().length < 2} onClick={() => void criar('link')}><Icon name="link" size={15} /> Criar e copiar link</button><button className="btn btn-accent" disabled={ocupado || novo.nome.trim().length < 2 || !novo.email.trim()} onClick={() => void criar('email')}><Icon name="send" size={15} /> {ocupado ? 'Enviando…' : 'Enviar por e-mail'}</button></>}>
+        <Modal title={`Link de pré-cadastro${ano ? ` ${ano}` : ''}`} onClose={() => !ocupado && setNovo(null)} footer={<><button className="btn" disabled={ocupado || novo.nome.trim().length < 2} onClick={() => void criar('link')}><Icon name="link" size={15} /> Criar e copiar link</button><button className="btn btn-accent" disabled={ocupado || novo.nome.trim().length < 2 || !novo.email.trim()} onClick={() => void criar('email')}><Icon name="send" size={15} /> {ocupado ? 'Enviando…' : 'Enviar por e-mail'}</button></>}>
           {novo.erro && <Alert>{novo.erro}</Alert>}
           <div className="field"><label htmlFor="pc-nome">Nome do responsável</label><input id="pc-nome" className="input" autoFocus maxLength={150} value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value, erro: '' })} /></div>
           <div className="field" style={{ marginTop: 12 }}><label htmlFor="pc-email">E-mail</label><input id="pc-email" className="input" type="email" maxLength={150} value={novo.email} onChange={(e) => setNovo({ ...novo, email: e.target.value, erro: '' })} /><div className="hint">Sem e-mail, copie o link e mande pelo WhatsApp. O link é de uma família só e vale 30 dias.</div></div>

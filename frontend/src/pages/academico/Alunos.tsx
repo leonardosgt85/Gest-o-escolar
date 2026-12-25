@@ -133,15 +133,14 @@ export default function Alunos() {
           { header: 'Código', width: 80, render: (a) => a.id },
           { header: 'Matrícula', render: (a) => a.matricula },
           { header: 'CPF', render: (a) => <span style={{ whiteSpace: 'nowrap' }}>{a.cpf}</span> },
-          { header: 'Nome', render: (a) => <button className="row-link" onClick={(e) => { e.stopPropagation(); nav(`/academico/alunos/${a.id}/matriculas`); }}>{a.nome_completo}</button> },
-          { header: 'Nascimento', render: (a) => fmtData(a.data_nascimento) },
-          { header: 'Telefone', render: (a) => [a.ddd, a.celular || a.telefone].filter(Boolean).join(' ') },
-          ...(res.ano_matricula ? [{ header: `Matrícula ${res.ano_matricula}`, width: 190, render: (a: AlunoLinha) => {
+          { header: 'Nome', render: (a) => <><button className="row-link" onClick={(e) => { e.stopPropagation(); nav(`/academico/alunos/${a.id}/matriculas`); }}>{a.nome_completo}</button><small className="al-nasc">Nasc. {fmtData(a.data_nascimento)}</small></> },
+          { header: 'Telefone', render: (a) => { const n = a.celular || a.telefone; return n ? <span style={{ whiteSpace: 'nowrap' }}>{[a.ddd, n].filter(Boolean).join(' ')}</span> : '—'; } },
+          ...(res.ano_matricula ? [{ header: `Situação ${res.ano_matricula}`, render: (a: AlunoLinha) => {
             if (!a.mat_status) return <span className="chip mute">Sem matrícula</span>;
             const x = situacao({ ano: res.ano_matricula!, status: a.mat_status, passo: a.mat_passo });
             return <span className={`chip ${x.kind}`}>{x.label}</span>;
           } }] : []),
-          { header: '', width: 190, render: (a) => (
+          { header: '', width: 150, render: (a) => (
             <div className="row-actions" onClick={(e) => e.stopPropagation()}>
               <button className="icon-btn icon-btn-sm" title="Informações do aluno" aria-label={`Informações de ${a.nome_completo}`} onClick={() => setDetalhe(a.id)}><Icon name="info" size={18} /></button>
               <button className="icon-btn icon-btn-sm" title={can('academico.alunos.inclusao', 2) ? 'Editar cadastro' : 'Consultar cadastro'} aria-label={`Abrir cadastro de ${a.nome_completo}`} onClick={() => nav(`/academico/alunos/${a.id}`)}><Icon name="edit" size={18} /></button>
@@ -202,7 +201,7 @@ export function InformacoesAluno({ id, onClose }: { id: number; onClose: () => v
             <dt>CPF</dt><dd>{a.cpf}</dd>
             <dt>Nascimento</dt><dd>{fmtData(a.data_nascimento)}</dd>
             <dt>E-mail</dt><dd>{a.email}</dd>
-            <dt>Telefone</dt><dd>{[a.ddd, a.telefone, a.celular].filter(Boolean).join(' / ')}</dd>
+            <dt>Telefone</dt><dd>{[a.telefone, a.celular].filter(Boolean).map((n) => [a.ddd, n].filter(Boolean).join(' ')).join(' / ') || '—'}</dd>
             <dt>Endereço</dt><dd>{[a.rua, a.numero, a.bairro, a.cidade, a.uf].filter(Boolean).join(', ')}</dd>
             <dt>Cadastro</dt><dd>{fmtDataHora(a.created_at)}{a.criado_por ? ` por ${a.criado_por}` : ''}</dd>
           </dl>

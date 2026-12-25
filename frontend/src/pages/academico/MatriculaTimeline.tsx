@@ -15,7 +15,7 @@ export default function MatriculaTimeline({ e, onContinuar }: { e: Estado; onCon
   const resumo: [string, string][] = [
     ['Matrícula nº', `${m.ano}/${e.aluno.id}`],
     ['Tipo', TIPOS[m.tipo] || m.tipo],
-    ['Série · turno', [m.serie, m.turno].filter(Boolean).join(' · ') || '—'],
+    ['Série · turno', [[m.serie, e.turma].filter(Boolean).join(' '), m.turno].filter(Boolean).join(' · ') || '—'],
     ['Contratante', contratante ? `${contratante.nome} (${contratante.rotulo})` : '—'],
     ['Plano', m.parcelas && vf != null ? `${m.parcelas} × ${brl(vf)} · dia ${m.dia_vencimento}${m.desconto_percentual ? ` (desc. ${m.desconto_percentual}%)` : ''}` : '—'],
     ['Assinatura', m.assinatura_modo === 'manual' ? 'Manual (digitalizada)' : e.driver === 'simulado' ? 'Autentique (simulada)' : 'Autentique'],
@@ -24,10 +24,10 @@ export default function MatriculaTimeline({ e, onContinuar }: { e: Estado; onCon
 
   return (
     <>
-      <Crumbs items={[{ label: 'Secretaria', to: '/secretaria' }, { label: 'Alunos', to: '/academico/alunos' }, { label: e.aluno.nome, to: `/academico/alunos/${e.aluno.id}/matriculas` }, { label: `Matrícula ${m.ano}` }]} />
+      <Crumbs items={[{ label: 'Secretaria', to: '/secretaria' }, { label: 'Alunos', to: '/academico/alunos' }, { label: e.aluno.nome, to: `/academico/alunos/${e.aluno.id}/matriculas` }, { label: `${m.tipo === 'nova' ? 'Matrícula' : 'Rematrícula'} ${m.ano}` }]} />
       <div className="mat-top" style={{ marginTop: 10 }}>
         <Link className="btn" to={`/academico/alunos/${e.aluno.id}/matriculas`}><Icon name="back" size={14} /> Matrículas</Link>
-        <h1>Matrícula {m.ano}</h1>
+        <h1>{m.tipo === 'nova' ? 'Matrícula' : 'Rematrícula'} {m.ano}</h1>
         <span className={`chip ${x.kind}`}>{x.label}</span>
         <span style={{ color: 'var(--muted)', fontSize: 12.5 }}>{e.aluno.nome}</span>
         <div style={{ flex: 1 }} />

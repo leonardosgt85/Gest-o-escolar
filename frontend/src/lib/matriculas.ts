@@ -30,7 +30,7 @@ export const CANAIS: { chave: 'email' | 'whatsapp' | 'sms'; label: string }[] = 
 ];
 export const NOMES_DOC: Record<string, string> = { contrato: 'Contrato', termo1: 'Termo 1 — Grupo de WhatsApp', termo2: 'Termo 2 — Redes sociais' };
 export const SERIES = ['Berçário', 'Maternal I', 'Maternal II', 'Pré I', 'Pré II', '1º ano', '2º ano', '3º ano', '4º ano', '5º ano', '6º ano', '7º ano', '8º ano', '9º ano', '1ª série EM', '2ª série EM', '3ª série EM'];
-export const ORIGENS = ['Link da rematrícula', 'Secretaria', 'Presencial'];
+export const ORIGENS = ['Presencial', 'Telefone ou WhatsApp', 'Link da rematrícula'];
 export const TURNOS = ['Matutino', 'Vespertino', 'Integral'];
 export const STATUS_ASSINATURA: Record<string, { label: string; kind: Kind }> = {
   enviado: { label: 'Enviado', kind: 'info' }, visualizado: { label: 'Visualizado', kind: 'warn' }, assinado: { label: 'Assinado', kind: 'ok' },
@@ -83,7 +83,8 @@ export interface Estado {
     conferido_em: string | null; parcela1_confirmada_em: string | null; efetivada_em: string | null;
     suspensao: { motivo: string; por: string; em: string; email?: string | null; avisado_em?: string; erro?: string | null } | null;
   };
-  aluno: { id: number; nome: string; nascimento: string; liberado: boolean };
+  aluno: { id: number; nome: string; sexo: string | null; nascimento: string; liberado: boolean };
+  turma: string | null;
   letivo: { ano: number; abertura: string | null; encerramento: string | null; divulgacao_valores: string | null };
   precos: { serie: string; turno: string; valor_parcela: number }[];
   turmas_disponiveis: { serie: string; turno: string }[];
