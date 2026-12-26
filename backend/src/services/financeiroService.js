@@ -116,10 +116,8 @@ const totais = (l) => { const recebido = soma(l, (t) => t.recebido); const a_rec
 const agrupar = (l, f) => { const m = new Map(); for (const t of l) { const k = f(t); if (!m.has(k)) m.set(k, []); m.get(k).push(t); } return m; };
 const contem = (t, busca) => { const b = semAcento(String(busca || '')).trim().slice(0, 80); return !b || semAcento(`${t.aluno || ''} ${t.responsavel || ''}`).includes(b); };
 
-export async function anos() {
-  const l = await db('kedu_titulos').where({ ambiente: amb() }).distinct(db.raw('extract(year from vencimento)::int as ano'));
-  return [...new Set([...(await anosParaImportar(null)), ...l.map((x) => x.ano)])].sort((a, b) => b - a);
-}
+const anosComParcela = async () => (await db('kedu_titulos').where({ ambiente: amb() }).distinct(db.raw('extract(year from vencimento)::int as ano'))).map((x) => x.ano).sort((a, b) => a - b);
+export const anos = async () => [...new Set([...(await anosParaImportar(null)), ...(await anosComParcela())])].sort((a, b) => b - a);
 const SEM_SERIE = 'Sem série informada';
 export async function resumo(anoPedido) {
   const ano = anoValido(anoPedido); const l = await doAno(ano); const vivos = l.filter((t) => !['cancelado', 'estornado'].includes(t.situacao));
@@ -127,7 +125,7 @@ export async function resumo(anoPedido) {
   const t = totais(vivos);
   const pagos = l.filter((x) => x.situacao === 'recebido');
   return {
-    ano, anos: await anos(), ...t, meses,
+    ano, anos: await anos(), com_parcela: await anosComParcela(), ...t, meses,
     ja_vencia: r2(t.vencido + soma(vivos.filter((x) => x.vencimento <= hoje()), (x) => x.recebido)), // base do percentual: só o que já venceu
     descontos: soma(pagos, (x) => Math.max(x.valor - x.recebido, 0)),
     series: [...agrupar(vivos, (x) => x.serie || SEM_SERIE)].map(([serie, x]) => ({ serie, ...totais(x) })).sort((a, b) => a.serie.localeCompare(b.serie, 'pt-BR', { numeric: true })),
